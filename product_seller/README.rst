@@ -29,11 +29,26 @@ Product Seller
 This module does the following:
 
 - Adds the seller field to product, partner and quant models.
+- Limits seller information to the users in Seller Information / Viewer,
+  and its changes to the users in Seller Information / Editor. Other
+  users cannot read, search, group, sort or export products, variants,
+  quants, contacts or users by it. They may still test whether a product
+  has a seller, and find the products whose seller is their own company.
 
 **Table of contents**
 
 .. contents::
    :local:
+
+Configuration
+=============
+
+Set Seller Information to Viewer or Editor on each user who needs it, in
+Settings > Users & Companies > Users.
+
+When the module is installed, or upgraded to this version, every
+internal user gets the Editor group, so that nobody loses access they
+had. Remove it from the users who should not have it.
 
 Bug Tracker
 ===========

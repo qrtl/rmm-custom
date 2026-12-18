@@ -9,6 +9,7 @@
     "license": "LGPL-3",
     "depends": ["product", "stock"],
     "data": [
+        "security/product_seller_security.xml",
         "views/product_template_views.xml",
         "views/res_partner_views.xml",
     ],
