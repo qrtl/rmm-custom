@@ -1,0 +1,76 @@
+# Copyright 2026 Quartile (https://www.quartile.co)
+# License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
+
+from odoo import fields
+from odoo.tests.common import TransactionCase
+
+
+class TestListingFeeItems(TransactionCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.env = cls.env(context=dict(cls.env.context, tracking_disable=True))
+        cls.company = cls.env.company
+        other_company = cls.env["res.company"].create({"name": "Other Company"})
+        cls.event = cls._create_event("Event A", cls.company)
+        other_event = cls._create_event("Event B", cls.company)
+        other_company_event = cls._create_event("Event C", other_company)
+        cls.seller = cls.env["res.partner"].create(
+            {"name": "Seller", "agent": True, "is_seller_partner": True}
+        )
+        other_seller = cls.env["res.partner"].create(
+            {"name": "Other Seller", "agent": True, "is_seller_partner": True}
+        )
+        cls.unsold = cls._create_product(cls.seller, cls.event)
+        cls.relisted = cls._create_product(cls.seller, cls.event | other_company_event)
+        cls.relisted.active = False
+        cls._create_product(cls.seller, other_event)
+        cls._create_product(cls.seller, other_company_event)
+        cls._create_product(other_seller, cls.event)
+
+    @classmethod
+    def _create_event(cls, name, company):
+        now = fields.Datetime.now()
+        return cls.env["event.event"].create(
+            {
+                "name": name,
+                "date_begin": now,
+                "date_end": now,
+                "company_id": company.id,
+            }
+        )
+
+    @classmethod
+    def _create_product(cls, seller, events):
+        product = cls.env["product.product"].create(
+            {"name": "Item", "seller_id": seller.id}
+        )
+        product.event_ids = events
+        return product
+
+    def _create_settlement(self):
+        today = fields.Date.today()
+        settlement = self.env["commission.settlement"].create(
+            {
+                "agent_id": self.seller.id,
+                "date_from": today,
+                "date_to": today,
+                "company_id": self.company.id,
+            }
+        )
+        settlement.event_ids = self.event
+        return settlement
+
+    def test_items_of_settled_event_charged_once(self):
+        """Items of the settlement's events count once, and again after a cancel."""
+        first = self._create_settlement()
+        self.assertEqual(first.number_of_items, 2)
+        self.assertEqual((self.unsold | self.relisted).settlement_id, first)
+        second = self._create_settlement()
+        self.assertEqual(second.number_of_items, 0)
+        first.action_cancel()
+        self.assertEqual(first.number_of_items, 0)
+        self.assertFalse((self.unsold | self.relisted).settlement_id)
+        rebilled = self._create_settlement()
+        self.assertEqual(rebilled.number_of_items, 2)
+        self.assertEqual((self.unsold | self.relisted).settlement_id, rebilled)
