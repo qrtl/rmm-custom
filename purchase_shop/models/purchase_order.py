@@ -1,7 +1,8 @@
 # Copyright 2017-2018 Quartile Limited
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl).
 
-from odoo import api, fields, models
+from odoo import _, api, fields, models
+from odoo.exceptions import ValidationError
 
 
 class PurchaseOrder(models.Model):
@@ -35,42 +36,29 @@ class PurchaseOrder(models.Model):
             ):
                 self.purchased_by_id = False
             # Update picking_type_id
-            picking_type_id = self.env["stock.picking.type"].search(
+            picking_type = self.env["stock.picking.type"].search(
                 [
                     ("code", "=", "incoming"),
                     ("warehouse_id", "=", self.shop_id.id),
-                    (
-                        "warehouse_id.company_id",
-                        "in",
-                        [
-                            self.env.context.get(
-                                "company_id", self.env.user.company_id.id
-                            ),
-                            False,
-                        ],
-                    ),
+                    ("company_id", "=", self.company_id.id),
                 ],
                 limit=1,
             )
-            if picking_type_id:
-                self.picking_type_id = picking_type_id
+            if picking_type:
+                self.picking_type_id = picking_type
         return {"domain": {"purchased_by_id": ids}}
 
-    def write(self, vals):
-        res = super().write(vals)
-        if (
-            "order_line" in vals
-            or "shop_id" in vals
-            or "purchased_by_id" in vals
-            or "evaluated_by_id" in vals
-        ):
-            for order in self:
-                products = order.order_line.mapped("product_id")
-                products.write(
-                    {
-                        "shop_id": order.shop_id.id,
-                        "purchased_by_id": order.purchased_by_id.id,
-                        "evaluated_by_id": order.employee_id.id,
-                    }
+    @api.constrains("shop_id", "picking_type_id", "company_id")
+    def _check_shop_picking_type(self):
+        for order in self.filtered("shop_id"):
+            if (
+                order.shop_id.company_id != order.company_id
+                or order.picking_type_id.warehouse_id != order.shop_id
+            ):
+                raise ValidationError(
+                    _(
+                        "The shop of purchase order %(order)s must belong to its "
+                        "company, and the order must be received in the shop.",
+                        order=order.name,
+                    )
                 )
-        return res
