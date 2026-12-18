@@ -1,0 +1,71 @@
+# Copyright 2026 Quartile (https://www.quartile.co)
+# License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl).
+
+from odoo.exceptions import ValidationError
+from odoo.tests import Form
+from odoo.tests.common import TransactionCase
+
+
+class TestPurchaseShop(TransactionCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.env = cls.env(context=dict(cls.env.context, tracking_disable=True))
+        cls.company = cls.env.company
+        cls.other_company = cls.env["res.company"].create({"name": "Other Company"})
+        cls.shop = cls._create_shop("Shop A", "SHA", cls.company)
+        cls.other_shop = cls._create_shop("Shop B", "SHB", cls.company)
+        cls.other_company_shop = cls._create_shop("Shop C", "SHC", cls.other_company)
+        cls.buyer = cls.env["hr.employee"].create({"name": "Buyer"})
+        cls.vendor = cls.env["res.partner"].create({"name": "Vendor"})
+        cls.product = cls.env["product.product"].create(
+            {"name": "Item", "type": "product"}
+        )
+        cls.template = cls.product.product_tmpl_id
+
+    @classmethod
+    def _create_shop(cls, name, code, company):
+        return cls.env["stock.warehouse"].create(
+            {"name": name, "code": code, "company_id": company.id}
+        )
+
+    def _create_order(self, shop, confirm=True):
+        order_form = Form(self.env["purchase.order"].with_company(shop.company_id))
+        order_form.partner_id = self.vendor
+        order_form.purchased_by_id = self.buyer
+        order_form.shop_id = shop
+        with order_form.order_line.new() as line_form:
+            line_form.product_id = self.product
+        order = order_form.save()
+        if confirm:
+            order.button_confirm()
+        return order
+
+    def test_product_shows_own_company_confirmed_purchase(self):
+        self._create_order(self.other_company_shop)
+        self._create_order(self.other_shop, confirm=False)
+        order = self._create_order(self.shop)
+        self.assertEqual(order.picking_type_id.warehouse_id, self.shop)
+        self.assertEqual(self.template.shop_id, self.shop)
+        self.assertEqual(self.template.purchased_by_id, self.buyer)
+        self.assertEqual(
+            self.template.with_company(self.other_company).shop_id,
+            self.other_company_shop,
+        )
+        self.assertIn(
+            self.template,
+            self.env["product.template"].search([("shop_id", "=", self.shop.id)]),
+        )
+        # A second confirmed purchase from another shop leaves the shop unknown.
+        self._create_order(self.other_shop)
+        self.template.invalidate_cache()
+        self.assertFalse(self.template.shop_id)
+        self.assertEqual(self.template.purchased_by_id, self.buyer)
+
+    def test_order_must_be_received_in_its_shop(self):
+        order = self._create_order(self.shop, confirm=False)
+        other_type = self.other_shop.in_type_id
+        with self.assertRaises(ValidationError):
+            order.picking_type_id = other_type
+        with self.assertRaises(ValidationError):
+            order.shop_id = self.other_company_shop

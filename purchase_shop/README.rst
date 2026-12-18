@@ -26,7 +26,14 @@ Purchase Shop
 
 |badge1| |badge2| |badge3|
 
-This module add shop_id and purchase_by_id in purchase order.
+This module adds the shop, the buyer and the person who received the
+goods to purchase orders.
+
+- The incoming operation type follows the shop. A shop of another
+  company, or an operation type of another warehouse, is refused.
+- Products show the shop, the buyer and the evaluator of the confirmed
+  purchase orders of the current company. A value is left empty when
+  there is no such order, or when the orders disagree.
 
 **Table of contents**
 
