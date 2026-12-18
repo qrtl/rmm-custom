@@ -7,6 +7,7 @@
     "author": "Quartile Limited",
     "website": "https://www.quartile.co",
     "license": "AGPL-3",
-    "depends": ["sale_commission", "auction_seller"],
+    "depends": ["sale_commission", "account_commission", "auction_seller"],
+    "data": ["views/commission_views.xml"],
     "installable": True,
 }
