@@ -1,20 +1,144 @@
 # Copyright 2024 Quartile (https://www.quartile.co)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl).
 
-from odoo import models
+import logging
+
+from psycopg2.errors import LockNotAvailable, SerializationFailure
+
+from odoo import api, fields, models
+from odoo.tools import mute_logger
+
+_logger = logging.getLogger(__name__)
 
 
 class PurchaseOrder(models.Model):
     _inherit = "purchase.order"
 
-    def button_draft(self):
-        products = self.order_line.mapped("product_id")
+    cancel_archived_product_ids = fields.Many2many(
+        "product.product",
+        "purchase_order_cancel_archived_product_rel",
+        "order_id",
+        "product_id",
+        string="Products Archived by Cancellation",
+        context={"active_test": False},
+        copy=False,
+        readonly=True,
+    )
+    product_archive_pending = fields.Boolean(copy=False, readonly=True)
+
+    @api.model
+    def _get_archive_blocking_domains(self):
+        return {
+            "stock.quant": [
+                ("location_id.usage", "in", ("internal", "transit")),
+                "|",
+                ("quantity", "!=", 0),
+                ("reserved_quantity", "!=", 0),
+            ],
+            "stock.move": [("state", "not in", ("done", "cancel"))],
+            "stock.warehouse.orderpoint": [
+                ("active", "=", True),
+                "|",
+                ("product_min_qty", ">", 0),
+                ("product_max_qty", ">", 0),
+            ],
+            "purchase.order.line": [("state", "in", ("draft", "sent", "to approve"))],
+            "sale.order.line": [("state", "in", ("draft", "sent"))],
+            "account.move.line": [("parent_state", "=", "draft")],
+        }
+
+    @api.model
+    def _get_archive_blocked_product_ids(self, products):
+        """Return the ids of the products that something in any company still uses."""
+        blocked = set()
+        for model, domain in self._get_archive_blocking_domains().items():
+            records = (
+                self.env[model]
+                .sudo()
+                .with_context(active_test=False)
+                .search([("product_id", "in", products.ids)] + domain)
+            )
+            blocked.update(records.product_id.ids)
+        return blocked
+
+    def _lock_archive_products(self):
+        # NOWAIT so that a product in use elsewhere is left to the cron instead of
+        # waited for.
+        templates = (
+            self.order_line.product_id | self.cancel_archived_product_ids
+        ).product_tmpl_id
+        if not templates:
+            return
+        self.env.cr.execute(
+            "SELECT id FROM product_template WHERE id IN %s FOR UPDATE NOWAIT",
+            (tuple(templates.ids),),
+        )
+        self.env.cr.execute(
+            "SELECT id FROM product_product WHERE product_tmpl_id IN %s "
+            "FOR UPDATE NOWAIT",
+            (tuple(templates.ids),),
+        )
+
+    def _archive_cancelled_products(self):
+        self.ensure_one()
+        # Archiving a template archives all its variants, so check them all.
+        templates = self.order_line.product_id.product_tmpl_id.filtered("active")
+        variants = templates.with_context(active_test=False).product_variant_ids
+        blocked = self._get_archive_blocked_product_ids(variants)
+        free = templates.filtered(
+            lambda t: not blocked.intersection(
+                t.with_context(active_test=False).product_variant_ids.ids
+            )
+        )
+        archived = free.with_context(active_test=False).product_variant_ids.filtered(
+            "active"
+        )
+        free.write({"active": False})
+        self.cancel_archived_product_ids |= archived
+
+    def _restore_cancelled_products(self):
+        self.ensure_one()
+        products = self.with_context(
+            active_test=False
+        ).cancel_archived_product_ids.filtered(lambda p: not p.active)
+        products.product_tmpl_id.filtered(lambda t: not t.active).write(
+            {"active": True}
+        )
         products.write({"active": True})
-        products.mapped("product_tmpl_id").write({"active": True})
-        return super().button_draft()
+        self.cancel_archived_product_ids = False
+
+    def _apply_product_archive(self):
+        """Archive or restore the products of the orders as their state requires."""
+        for order in self.sudo().with_context(active_test=False):
+            try:
+                with mute_logger("odoo.sql_db"), self.env.cr.savepoint():
+                    order._lock_archive_products()
+                    if order.state == "cancel":
+                        order._archive_cancelled_products()
+                    elif order.state == "draft" and order.cancel_archived_product_ids:
+                        order._restore_cancelled_products()
+                    order.product_archive_pending = False
+            except (LockNotAvailable, SerializationFailure):
+                self.env["product.template"].invalidate_cache()
+                self.env["product.product"].invalidate_cache()
+                order.invalidate_cache(ids=order.ids)
+                order.product_archive_pending = True
+                _logger.info(
+                    "Products of purchase order %s are in use; their archiving or "
+                    "restoration is left to the next run.",
+                    order.id,
+                )
 
     def button_cancel(self):
-        products = self.order_line.mapped("product_id")
-        products.write({"active": False})
-        products.mapped("product_tmpl_id").write({"active": False})
-        return super().button_cancel()
+        res = super().button_cancel()
+        self._apply_product_archive()
+        return res
+
+    def button_draft(self):
+        res = super().button_draft()
+        self._apply_product_archive()
+        return res
+
+    @api.model
+    def _cron_apply_pending_product_archive(self):
+        self.search([("product_archive_pending", "=", True)])._apply_product_archive()
