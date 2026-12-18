@@ -25,13 +25,18 @@ class CommissionSettlement(models.Model):
         self.ensure_one()
         if not self.event_ids:
             return self.env["product.product"]
-        return self.env["product.product"].search(
-            [
-                ("seller_id", "=", self.agent_id.id),
-                ("event_ids", "in", self.event_ids.ids),
-                ("company_id", "in", [False, self.company_id.id]),
-                ("settlement_id", "in", [False, self.id]),
-            ]
+        # A sold product may be archived before its settlement is computed.
+        return (
+            self.env["product.product"]
+            .with_context(active_test=False)
+            .search(
+                [
+                    ("seller_id", "=", self.agent_id.id),
+                    ("event_ids", "in", self.event_ids.ids),
+                    ("company_id", "in", [False, self.company_id.id]),
+                    ("settlement_id", "in", [False, self.id]),
+                ]
+            )
         )
 
     def _claim_listing_fee_products(self, products):
@@ -56,7 +61,7 @@ class CommissionSettlement(models.Model):
 
     @api.depends("event_ids", "agent_id", "company_id", "state")
     def _compute_number_of_items(self):
-        product_model = self.env["product.product"]
+        product_model = self.env["product.product"].with_context(active_test=False)
         for settlement in self:
             if not isinstance(settlement.id, int):
                 # Never claim products for a record that is not saved.
@@ -95,8 +100,10 @@ class CommissionSettlement(models.Model):
         return res
 
     def action_cancel(self):
-        products = self.env["product.product"].search(
-            [("settlement_id", "in", self.ids)]
+        products = (
+            self.env["product.product"]
+            .with_context(active_test=False)
+            .search([("settlement_id", "in", self.ids)])
         )
         products.write({"settlement_id": False})
         return super().action_cancel()

@@ -23,6 +23,7 @@ class TestListingFeeItems(TransactionCase):
         )
         cls.unsold = cls._create_product(cls.seller, cls.event)
         cls.relisted = cls._create_product(cls.seller, cls.event | other_company_event)
+        cls.relisted.active = False
         cls._create_product(cls.seller, other_event)
         cls._create_product(cls.seller, other_company_event)
         cls._create_product(other_seller, cls.event)
