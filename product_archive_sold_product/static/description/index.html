@@ -375,7 +375,22 @@ ul.auto-toc {
 !! source digest: sha256:ed89c1085989819ba363994e84612084929cc0e7e85e6f72e8901f7313d56847
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! -->
 <p><a class="reference external image-reference" href="https://odoo-community.org/page/development-status"><img alt="Beta" src="https://img.shields.io/badge/maturity-Beta-yellow.png" /></a> <a class="reference external image-reference" href="http://www.gnu.org/licenses/lgpl-3.0-standalone.html"><img alt="License: LGPL-3" src="https://img.shields.io/badge/license-LGPL--3-blue.png" /></a> <a class="reference external image-reference" href="https://github.com/qrtl/rmm-custom/tree/15.0/product_archive_sold_product"><img alt="qrtl/rmm-custom" src="https://img.shields.io/badge/github-qrtl%2Frmm--custom-lightgray.png?logo=github" /></a></p>
-<p>This module provides the function to archive “sold” products with cron.</p>
+<p>This module provides a daily scheduled action that archives “sold”
+products: products with a confirmed and delivered sales order line.</p>
+<p>A sold product is skipped while anything in any company still uses one
+of its template’s variants:</p>
+<ul class="simple">
+<li>stock or a reservation in an internal or transit location</li>
+<li>a stock move that is neither done nor cancelled, including a return in
+progress</li>
+<li>an active reordering rule with a minimum or maximum quantity</li>
+<li>a purchase or sales order line that is not confirmed yet</li>
+<li>a draft journal item</li>
+<li>an unsettled commission on a posted invoice</li>
+</ul>
+<p>Reordering rules with neither quantity are archived with the product. A
+product that another operation is using at the time is also skipped. The
+next run archives it once the conditions are met.</p>
 <p>Assumptions:</p>
 <ul class="simple">
 <li>Physical products (stockable/consumable) are created per piece with no
