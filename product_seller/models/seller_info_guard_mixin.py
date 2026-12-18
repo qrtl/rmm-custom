@@ -34,8 +34,7 @@ class SellerInfoGuardMixin(models.AbstractModel):
     @api.model
     def _check_seller_info_edit(self):
         if not (
-            self.env.su
-            or self.env.user.has_group("product_seller.group_seller_editor")
+            self.env.su or self.env.user.has_group("product_seller.group_seller_editor")
         ):
             raise AccessError(_("Only seller information editors can change it."))
 
