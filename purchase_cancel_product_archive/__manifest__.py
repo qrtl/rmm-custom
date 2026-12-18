@@ -7,7 +7,11 @@
     "website": "https://www.quartile.co",
     "category": "Product",
     "license": "AGPL-3",
-    "depends": ["purchase"],
+    "depends": ["purchase_stock", "sale"],
+    "data": [
+        "security/product_archive_security.xml",
+        "data/ir_cron_data.xml",
+    ],
     "post_init_hook": "post_init_hook",
     "installable": True,
 }

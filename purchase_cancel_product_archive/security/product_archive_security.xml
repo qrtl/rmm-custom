@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- noupdate: the members are set once, when the group is created, and then
+managed by hand. -->
+<odoo noupdate="1">
+    <record id="group_product_archive_manager" model="res.groups">
+        <field name="name">Product Archive Manager</field>
+        <field name="category_id" ref="base.module_category_hidden" />
+        <field name="users" model="res.users" search="[('share', '=', False)]" />
+    </record>
+</odoo>
