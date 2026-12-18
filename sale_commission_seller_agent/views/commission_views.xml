@@ -4,10 +4,7 @@ seller information. Commissions are still computed and invoiced for them. -->
 <odoo>
     <record id="view_order_agent_form_inherit" model="ir.ui.view">
         <field name="model">sale.order</field>
-        <field
-            name="inherit_id"
-            ref="sale_commission.view_order_agent_form_inherit"
-        />
+        <field name="inherit_id" ref="sale_commission.view_order_agent_form_inherit" />
         <field name="arch" type="xml">
             <button name="button_edit_agents" position="attributes">
                 <attribute name="groups">product_seller.group_seller_viewer</attribute>
@@ -16,10 +13,7 @@ seller information. Commissions are still computed and invoiced for them. -->
     </record>
     <record id="view_sales_order_filter_agent" model="ir.ui.view">
         <field name="model">sale.order</field>
-        <field
-            name="inherit_id"
-            ref="sale_commission.view_sales_order_filter_agent"
-        />
+        <field name="inherit_id" ref="sale_commission.view_sales_order_filter_agent" />
         <field name="arch" type="xml">
             <field name="partner_agent_ids" position="attributes">
                 <attribute name="groups">product_seller.group_seller_viewer</attribute>

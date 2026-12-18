@@ -40,7 +40,7 @@ class TestSaleCommissionSellerAgent(TransactionCase):
         user = new_test_user(
             self.env,
             "salesperson",
-            groups="sales_team.group_sale_salesman,account.group_account_invoice",
+            groups="sales_team.group_sale_manager,account.group_account_invoice",
         )
         order = self._create_sale_order(user)
         order.action_confirm()
