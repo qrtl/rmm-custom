@@ -135,12 +135,18 @@ class ProductProduct(models.Model):
         for product in products:
             rounding = product.uom_id.rounding
             qty = quantities[product.id]
-            if product in singles and float_compare(qty, 1, precision_rounding=rounding) > 0:
+            if (
+                product in singles
+                and float_compare(qty, 1, precision_rounding=rounding) > 0
+            ):
                 errors.append(
                     _("%s is a single item and can only be sold once.")
                     % product.display_name
                 )
-            elif float_compare(qty, sellable[product.id], precision_rounding=rounding) > 0:
+            elif (
+                float_compare(qty, sellable[product.id], precision_rounding=rounding)
+                > 0
+            ):
                 errors.append(
                     _("%(product)s: %(qty)s requested, %(sellable)s can be sold.")
                     % {
