@@ -20,6 +20,7 @@ class PurchaseOrder(models.Model):
         "order_id",
         "product_id",
         string="Products Archived by Cancellation",
+        context={"active_test": False},
         copy=False,
         readonly=True,
     )

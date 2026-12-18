@@ -32,7 +32,11 @@ class TestPurchaseCancelProductArchive(TransactionCase):
             {
                 "partner_id": self.vendor.id,
                 "order_line": [
-                    (0, 0, {"product_id": product.id, "product_qty": 1, "price_unit": 1})
+                    (
+                        0,
+                        0,
+                        {"product_id": product.id, "product_qty": 1, "price_unit": 1},
+                    )
                     for product in products
                 ],
             }
