@@ -19,21 +19,15 @@
                 </group>
                 <group>
                     <group>
+                        <field name="route_id" />
+                        <field name="company_id" invisible="1" />
                         <field name="picking_policy" />
                     </group>
-                </group>
-                <group>
                     <group>
-                        <field
-                            name="customer_invoice_journal_id"
-                            domain="[('type', '=', 'sale')]"
-                        />
-                    </group>
-                    <group attrs="{'invisible':[('process_payment','=',False)]}">
+                        <field name="customer_invoice_journal_id" />
                         <field
                             name="customer_payment_journal_id"
-                            domain="[('type', 'in', ('cash', 'bank'))]"
-                            attrs="{'required': [('process_payment', '=', True)]}"
+                            attrs="{'invisible': [('process_payment', '=', False)]}"
                         />
                     </group>
                 </group>

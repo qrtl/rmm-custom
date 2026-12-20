@@ -1,6 +1,6 @@
 - User should belong to 'Data Import Log' group. Adjust the user access
-  right settings from Settings \> Users \> (the user) \> Access Rights
-  \> Technical Settings.
-- Select default journals ('Invoice Journal' and 'Payment Journal') in
-  "Sales Import Defaults" screen. The values are used to propose
-  journals in "Import Sale Order" wizard.
+  right settings from Settings > Users > (the user) > Access Rights >
+  Technical Settings.
+- Create an import route for each company and source in Sales >
+  Configuration > Sales Import Routes: its sales team, warehouse, shipping
+  policy, invoice journal and payment journal.

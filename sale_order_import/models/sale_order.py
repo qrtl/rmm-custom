@@ -14,6 +14,7 @@ class SaleOrder(models.Model):
     order_ref = fields.Char(
         "Order Reference",
         readonly=True,
+        copy=False,
     )
     data_import_log_id = fields.Many2one(
         "data.import.log",
@@ -24,3 +25,14 @@ class SaleOrder(models.Model):
         readonly=True,
         default=True,
     )
+    import_route_id = fields.Many2one(
+        "sale.import.route", readonly=True, copy=False, index=True
+    )
+
+    _sql_constraints = [
+        (
+            "import_route_order_ref_uniq",
+            "unique(import_route_id, order_ref)",
+            "This source order has already been imported through this route.",
+        )
+    ]

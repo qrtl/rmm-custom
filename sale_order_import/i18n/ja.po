@@ -279,3 +279,61 @@ msgstr ""
 #: model_terms:ir.ui.view,arch_db:sale_order_import.import_sale_view_form
 msgid "or"
 msgstr "または"
+
+#. module: sale_order_import
+#: code:addons/sale_order_import/wizards/sale_order_import.py:0
+#, python-format
+msgid "Already imported through this route; skipped."
+msgstr "この取込経路で取込済みのため、スキップしました。"
+
+#. module: sale_order_import
+#: code:addons/sale_order_import/wizards/sale_order_import.py:0
+#, python-format
+msgid "Select an import route of the current company."
+msgstr "操作中の会社の取込経路を選択してください。"
+
+#. module: sale_order_import
+#: code:addons/sale_order_import/wizards/sale_order_import.py:0
+#, python-format
+msgid "Set a payment journal on the import route."
+msgstr "取込経路に入金仕訳帳を設定してください。"
+
+#. module: sale_order_import
+#: code:addons/sale_order_import/wizards/sale_order_import.py:0
+#, python-format
+msgid "Team differs from the import route: %s"
+msgstr "販売チームが取込経路と異なります：%s"
+
+#. module: sale_order_import
+#: code:addons/sale_order_import/wizards/sale_order_import.py:0
+#, python-format
+msgid "Warehouse differs from the import route: %s"
+msgstr "倉庫が取込経路と異なります：%s"
+
+#. module: sale_order_import
+#: code:addons/sale_order_import/wizards/sale_order_import.py:0
+#, python-format
+msgid "The import user, company or route changed. Import the file again."
+msgstr "取込の実行者・会社・取込経路が変わりました。ファイルを取り込み直してください。"
+
+#. module: sale_order_import
+#: model:ir.model,name:sale_order_import.model_sale_import_route
+msgid "Sales Import Route"
+msgstr "販売取込経路"
+
+#. module: sale_order_import
+#: model:ir.actions.act_window,name:sale_order_import.sale_import_route_action
+#: model:ir.ui.menu,name:sale_order_import.sale_import_route_menu
+msgid "Sales Import Routes"
+msgstr "販売取込経路"
+
+#. module: sale_order_import
+#: model:ir.model.fields,field_description:sale_order_import.field_import_sale__route_id
+#: model:ir.model.fields,field_description:sale_order_import.field_sale_order__import_route_id
+msgid "Import Route"
+msgstr "取込経路"
+
+#. module: sale_order_import
+#: model:ir.model.constraint,message:sale_order_import.constraint_sale_order_import_route_order_ref_uniq
+msgid "This source order has already been imported through this route."
+msgstr "この元注文は、この取込経路ですでに取り込まれています。"

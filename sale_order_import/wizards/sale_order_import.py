@@ -3,6 +3,7 @@
 
 import base64
 import io
+from collections import defaultdict
 from datetime import datetime
 
 from odoo import _, api, fields, models
@@ -47,41 +48,33 @@ class ImportSale(models.TransientModel):
     _inherit = "data.import"
 
     @api.model
-    def _default_picking_policy(self):
-        """Get picking policy"""
-        return self.env.company.picking_policy
-
-    @api.model
-    def _default_customer_invoice_journal(self):
-        """Get customer invoice journal"""
-        return self.env.company.customer_invoice_journal_id
-
-    @api.model
-    def _default_customer_payment_journal(self):
-        """Get customer payment journal"""
-        return self.env.company.customer_payment_journal_id
+    def _default_route_id(self):
+        routes = self.env["sale.import.route"].search(
+            [("company_id", "=", self.env.company.id)]
+        )
+        return routes if len(routes) == 1 else False
 
     input_file = fields.Binary(
         string="Sale Order File (.csv Format)",
         required=True,
     )
     datas_fname = fields.Char(string="File Path")
-    picking_policy = fields.Selection(
-        [("direct", "As soon as possible"), ("one", "When all products are ready")],
-        string="Shipping Policy",
+    route_id = fields.Many2one(
+        "sale.import.route",
+        string="Import Route",
         required=True,
-        default=_default_picking_policy,
+        default=_default_route_id,
+        domain="[('company_id', '=', company_id)]",
     )
+    company_id = fields.Many2one(
+        "res.company", required=True, default=lambda self: self.env.company
+    )
+    picking_policy = fields.Selection(related="route_id.picking_policy")
     customer_invoice_journal_id = fields.Many2one(
-        "account.journal",
-        string="Customer Invoice Journal",
-        required=True,
-        default=_default_customer_invoice_journal,
+        related="route_id.customer_invoice_journal_id"
     )
     customer_payment_journal_id = fields.Many2one(
-        "account.journal",
-        string="Customer Payment Journal",
-        default=_default_customer_payment_journal,
+        related="route_id.customer_payment_journal_id"
     )
     asynchronous = fields.Boolean(string="Import Asynchronously", default=True)
     process_payment = fields.Boolean("Process Payments")
@@ -257,6 +250,29 @@ class ImportSale(models.TransientModel):
                     "note": notes,
                 }
 
+    def _get_company_domain(self):
+        return [("company_id", "in", [False, self.company_id.id])]
+
+    def _check_route_values(self, error_vals, warehouse_id, team_id):
+        """Refuse a row whose warehouse or team differs from the route."""
+        route = self.route_id
+        if warehouse_id and warehouse_id != route.warehouse_id.id:
+            error_vals["error_message"] += (
+                _("Warehouse differs from the import route: %s") % route.name + "\n"
+            )
+            error_vals["error"] = True
+        if team_id and team_id != route.team_id.id:
+            error_vals["error_message"] += (
+                _("Team differs from the import route: %s") % route.name + "\n"
+            )
+            error_vals["error"] = True
+
+    @api.model
+    def _get_source_order_ref(self, order_group):
+        """Return the source system's order number that the Group column holds."""
+        value = float(order_group)
+        return str(int(value)) if value.is_integer() else str(value)
+
     @api.model
     def _get_partner_dict(self, partner_value, partner_dict):
         if partner_value not in partner_dict.keys():
@@ -267,6 +283,7 @@ class ImportSale(models.TransientModel):
                     ("phone", "=", partner_value),
                     ("mobile", "=", partner_value),
                 ]
+                + self._get_company_domain()
             )
             if not partner:
                 partner_name = self._context.get("partner_name", False)
@@ -287,7 +304,9 @@ class ImportSale(models.TransientModel):
     def _get_product_dict(self, product_id_value, product_dict, error_vals):
         if product_id_value not in product_dict.keys():
             product_product = self.env["product.product"]
-            product = product_product.search([("default_code", "=", product_id_value)])
+            product = product_product.search(
+                [("default_code", "=", product_id_value)] + self._get_company_domain()
+            )
             if not product or len(product) > 1:
                 error_vals["error_message"] = (
                     error_vals["error_message"]
@@ -308,7 +327,9 @@ class ImportSale(models.TransientModel):
     def _get_pricelist_dict(self, pricelist_value, pricelist_dict, error_vals):
         if pricelist_value not in pricelist_dict.keys():
             product_pricelist = self.env["product.pricelist"]
-            pricelist = product_pricelist.search([("name", "=", pricelist_value)])
+            pricelist = product_pricelist.search(
+                [("name", "=", pricelist_value)] + self._get_company_domain()
+            )
             if not pricelist:
                 error_vals["error_message"] = (
                     error_vals["error_message"]
@@ -326,7 +347,9 @@ class ImportSale(models.TransientModel):
         self, warehouse_value, picking_dict, warehouse_dict, error_vals
     ):
         stock_warehouse = self.env["stock.warehouse"]
-        warehouse_id = stock_warehouse.search([("name", "=", warehouse_value)]).id
+        warehouse_id = stock_warehouse.search(
+            [("name", "=", warehouse_value), ("company_id", "=", self.company_id.id)]
+        ).id
         if not warehouse_id:
             error_vals["error_message"] = (
                 error_vals["error_message"]
@@ -347,7 +370,9 @@ class ImportSale(models.TransientModel):
     @api.model
     def _get_carrier_dict(self, carrier_value, carrier_dict, error_vals):
         carrier_obj = self.env["delivery.carrier"]
-        carrier_id = carrier_obj.search([("name", "=", carrier_value)])
+        carrier_id = carrier_obj.search(
+            [("name", "=", carrier_value)] + self._get_company_domain()
+        )
         if not carrier_id:
             error_vals["error_message"] = (
                 error_vals["error_message"]
@@ -364,7 +389,9 @@ class ImportSale(models.TransientModel):
     @api.model
     def _get_team_dict(self, team_value, team_dict, error_vals):
         crm_team = self.env["crm.team"]
-        team_id = crm_team.search([("name", "=", team_value)])
+        team_id = crm_team.search(
+            [("name", "=", team_value)] + self._get_company_domain()
+        )
         if not team_id:
             error_vals["error_message"] = (
                 error_vals["error_message"]
@@ -382,7 +409,10 @@ class ImportSale(models.TransientModel):
     def _get_taxes(self, tax_from_chunk, taxes, error_vals):
         tax_name_list = tax_from_chunk.split(",")
         for tax_name in tax_name_list:
-            tax = self.env["account.tax"].search([("name", "=", tax_name)], limit=1)
+            tax = self.env["account.tax"].search(
+                [("name", "=", tax_name), ("company_id", "=", self.company_id.id)],
+                limit=1,
+            )
             if not tax:
                 error_vals["error_message"] = (
                     error_vals["error_message"]
@@ -440,6 +470,14 @@ class ImportSale(models.TransientModel):
 
     def import_sale_data(self):
         self.ensure_one()
+        # One import, one company: the current one.
+        if (
+            self.company_id != self.env.company
+            or self.route_id.company_id != self.env.company
+        ):
+            raise UserError(_("Select an import route of the current company."))
+        if self.process_payment and not self.customer_payment_journal_id:
+            raise UserError(_("Set a payment journal on the import route."))
         ctx = self._context.copy()
         model = self.env["ir.model"].sudo().search([("model", "=", "sale.order")])
 
@@ -543,6 +581,11 @@ class ImportSale(models.TransientModel):
                 carrier_dict,
             )
 
+            self._check_route_values(
+                error_vals,
+                warehouse_dict.get(warehouse_value),
+                team_dict.get(team_value),
+            )
             taxes = []
             qty, price_unit_value = self._get_order_value(
                 error_vals, taxes, taxes_id, price_unit, product_qty
@@ -602,26 +645,99 @@ class ImportSale(models.TransientModel):
                 )
                 .id
             )
-            payment_journal = False
-            if self.process_payment:
-                payment_journal = self.customer_payment_journal_id
-            for item in order_item_dict:
-                self_delay = self
-                if self.asynchronous:
-                    self_delay = self.with_delay()
-                self_delay._process_order(
-                    order_dict[item],
-                    order_item_dict[item],
-                    item,
-                    data_import_log_id,
-                    self.customer_invoice_journal_id,
-                    payment_journal,
-                )
+            self._process_orders(order_dict, order_item_dict, data_import_log_id)
 
         res = self.sudo().env.ref("base_data_import.data_import_log_action")
         res = res.read()[0]
         res["domain"] = str([("id", "in", [data_import_log_id])])
         return res
+
+    def _process_orders(self, order_dict, order_item_dict, data_import_log_id):
+        """Process each order, skipping those already imported through the route."""
+        payment_journal = False
+        if self.process_payment:
+            payment_journal = self.customer_payment_journal_id
+        log = self.env["data.import.log"].browse(data_import_log_id)
+        imported_refs = set(
+            self.env["sale.order"]
+            .sudo()
+            .search(
+                [
+                    ("import_route_id", "=", self.route_id.id),
+                    (
+                        "order_ref",
+                        "in",
+                        [self._get_source_order_ref(g) for g in order_item_dict],
+                    ),
+                ]
+            )
+            .mapped("order_ref")
+        )
+        for item in order_item_dict:
+            source_ref = self._get_source_order_ref(item)
+            if source_ref in imported_refs:
+                self._log_order_error(
+                    log, item, _("Already imported through this route; skipped.")
+                )
+                continue
+            args = (
+                order_dict[item],
+                order_item_dict[item],
+                source_ref,
+                data_import_log_id,
+                self.customer_invoice_journal_id,
+                payment_journal,
+                self.route_id,
+                self.env.company.id,
+                self.env.uid,
+            )
+            if self.asynchronous:
+                self.with_delay()._process_order(*args)
+                continue
+            # Each order is processed entirely, or not at all.
+            try:
+                with self.env.cr.savepoint():
+                    self._process_order(*args)
+            except Exception as exc:
+                self.env.clear()
+                log.state = "failed"
+                self._log_order_error(log, item, str(exc))
+
+    def _log_order_error(self, log, item, message):
+        self.env["data.import.error"].create(
+            {
+                "reference": self._get_source_order_ref(item),
+                "error_message": message,
+                "log_id": log.id,
+            }
+        )
+
+    @api.model
+    def _check_order_scope(self, route, company_id, user_id):
+        """Check again, also in a queued job, who imports for which company."""
+        user = self.env.user
+        if (
+            user.id != user_id
+            or company_id not in user.company_ids.ids
+            or route.company_id.id != company_id
+            or not route.active
+        ):
+            raise UserError(
+                _("The import user, company or route changed. Import the file again.")
+            )
+
+    @api.model
+    def _check_order_availability(self, line_data, company):
+        quantities = defaultdict(float)
+        for line in line_data:
+            product = self.env["product.product"].browse(line["product_id"])
+            if product.type == "product":
+                quantities[product.id] += product.uom_id._compute_quantity(
+                    line["product_uom_qty"],
+                    self.env["uom.uom"].browse(line["product_uom"]),
+                )
+        if quantities:
+            self.env["product.product"]._check_sale_availability(quantities, company)
 
     @api.model
     def _process_order(
@@ -632,12 +748,19 @@ class ImportSale(models.TransientModel):
         data_import_log_id,
         invoice_journal,
         payment_journal,
+        route,
+        company_id,
+        user_id,
     ):
-        order = self._create_order(order_data, item, data_import_log_id)
+        self._check_order_scope(route, company_id, user_id)
+        importer = self.with_company(company_id)
+        importer._check_order_availability(line_data, importer.env.company)
+        order = importer._create_order(order_data, item, data_import_log_id)
+        order.import_route_id = route
         for line in line_data:
             if not line["invoiceable"]:
                 order.invoiceable = False
-            self._create_order_line(line, order)
+            importer._create_order_line(line, order)
         order.action_confirm()
         if order.picking_ids:
             for picking in order.picking_ids:
@@ -650,7 +773,7 @@ class ImportSale(models.TransientModel):
                 if invoice.state == "draft":
                     invoice.action_post()
                 if payment_journal:
-                    self.env["account.payment.register"].with_context(
+                    importer.env["account.payment.register"].with_context(
                         active_model="account.move", active_ids=invoice.ids
                     ).create({"journal_id": payment_journal.id})._create_payments()
 
@@ -668,6 +791,7 @@ class ImportSale(models.TransientModel):
             "data_import_log_id": data_import_log_id,
             "imported_order": True,
             "order_ref": item,
+            "company_id": self.env.company.id,
             "team_id": order_data["team_id"],
             "warehouse_id": order_data["warehouse_id"],
             "carrier_id": order_data["carrier_id"],
