@@ -16,9 +16,7 @@ class SaleImportRoute(models.Model):
         "res.company", required=True, default=lambda self: self.env.company
     )
     team_id = fields.Many2one("crm.team", required=True, check_company=True)
-    warehouse_id = fields.Many2one(
-        "stock.warehouse", required=True, check_company=True
-    )
+    warehouse_id = fields.Many2one("stock.warehouse", required=True, check_company=True)
     picking_policy = fields.Selection(
         [("direct", "As soon as possible"), ("one", "When all products are ready")],
         string="Shipping Policy",
