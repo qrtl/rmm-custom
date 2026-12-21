@@ -5,7 +5,8 @@ from odoo import api, fields, models
 
 
 class SaleOrderLine(models.Model):
-    _inherit = "sale.order.line"
+    _name = "sale.order.line"
+    _inherit = ["sale.order.line", "seller.info.guard.mixin"]
 
     agent_ids = fields.One2many(compute="_compute_agent_ids_by_product")
 
@@ -19,3 +20,12 @@ class SaleOrderLine(models.Model):
                 record.agent_ids = [
                     (0, 0, record._prepare_agent_vals(record.product_id.seller_id))
                 ]
+
+    @api.model
+    def _get_seller_info_fields(self):
+        # The agents are the sellers; even their number reveals that a line has one.
+        return super()._get_seller_info_fields() + ["agent_ids", "commission_status"]
+
+    @api.model
+    def _get_seller_info_owner_path(self):
+        return "agent_ids.agent_id"

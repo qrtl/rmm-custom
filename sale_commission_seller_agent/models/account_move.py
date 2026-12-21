@@ -20,3 +20,16 @@ class AccountInvoiceLineAgent(models.Model):
     @api.model
     def _get_seller_info_fields(self):
         return super()._get_seller_info_fields() + ["agent_id"]
+
+
+class AccountMoveLine(models.Model):
+    _name = "account.move.line"
+    _inherit = ["account.move.line", "seller.info.guard.mixin"]
+
+    @api.model
+    def _get_seller_info_fields(self):
+        return super()._get_seller_info_fields() + ["agent_ids", "commission_status"]
+
+    @api.model
+    def _get_seller_info_owner_path(self):
+        return "agent_ids.agent_id"

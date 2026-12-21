@@ -9,6 +9,9 @@ seller information. Commissions are still computed and invoiced for them. -->
             <button name="button_edit_agents" position="attributes">
                 <attribute name="groups">product_seller.group_seller_viewer</attribute>
             </button>
+            <field name="commission_status" position="attributes">
+                <attribute name="groups">product_seller.group_seller_viewer</attribute>
+            </field>
         </field>
     </record>
     <record id="view_sales_order_filter_agent" model="ir.ui.view">
@@ -30,6 +33,12 @@ seller information. Commissions are still computed and invoiced for them. -->
             <button name="button_edit_agents" position="attributes">
                 <attribute name="groups">product_seller.group_seller_viewer</attribute>
             </button>
+            <xpath
+                expr="//field[@name='invoice_line_ids']/tree/field[@name='commission_status']"
+                position="attributes"
+            >
+                <attribute name="groups">product_seller.group_seller_viewer</attribute>
+            </xpath>
         </field>
     </record>
     <record id="view_in_invoice_bill_tree_inherit" model="ir.ui.view">
@@ -96,5 +105,27 @@ seller information. Commissions are still computed and invoiced for them. -->
                 <attribute name="groups">product_seller.group_seller_viewer</attribute>
             </filter>
         </field>
+    </record>
+    <!-- The parent menus keep their own groups, so these narrow them further. -->
+    <record id="commission.menu_settlement_parent" model="ir.ui.menu">
+        <field
+            name="groups_id"
+            eval="[Command.set([ref('product_seller.group_seller_viewer')])]"
+        />
+    </record>
+    <record id="account_commission.menu_invoicing_settlements" model="ir.ui.menu">
+        <field
+            name="groups_id"
+            eval="[Command.set([ref('product_seller.group_seller_viewer')])]"
+        />
+    </record>
+    <record
+        id="account_commission.menu_invoice_commissions_analysis"
+        model="ir.ui.menu"
+    >
+        <field
+            name="groups_id"
+            eval="[Command.set([ref('product_seller.group_seller_viewer')])]"
+        />
     </record>
 </odoo>
