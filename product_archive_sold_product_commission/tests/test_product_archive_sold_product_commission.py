@@ -55,6 +55,11 @@ class TestProductArchiveSoldProductCommission(TransactionCase):
         agent_line = self._post_commissioned_invoice(
             products[1]
         ).invoice_line_ids.agent_ids
+        cancelled = self._post_commissioned_invoice(products[2])
+        cancelled.button_draft()
+        cancelled.button_cancel()
+        # Commission amounts are computed before settling, as in real use.
+        self.env["base"].flush()
         today = fields.Date.today()
         self.env["commission.settlement"].create(
             {
@@ -74,8 +79,5 @@ class TestProductArchiveSoldProductCommission(TransactionCase):
             }
         )
         self.assertTrue(agent_line.settled)
-        cancelled = self._post_commissioned_invoice(products[2])
-        cancelled.button_draft()
-        cancelled.button_cancel()
         blocked = products._get_archive_blocked_product_ids()
         self.assertEqual(blocked & set(products.ids), {products[0].id})
