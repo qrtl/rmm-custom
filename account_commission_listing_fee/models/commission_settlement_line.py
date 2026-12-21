@@ -20,6 +20,9 @@ class SettlementLine(models.Model):
         """Return the events of the line's product that its settlement covers."""
         self.ensure_one()
         company = self.settlement_id.company_id
-        return self.product_id.event_ids.filtered(
+        events = self.product_id.event_ids.filtered(
             lambda event: not event.company_id or event.company_id == company
         )
+        # A relisted product keeps the events it went unsold in.
+        sold_events = self.invoice_line_id.sale_line_ids.source_event_id
+        return events & sold_events if sold_events else events

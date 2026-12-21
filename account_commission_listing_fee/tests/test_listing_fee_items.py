@@ -22,7 +22,9 @@ class TestListingFeeItems(TransactionCase):
             {"name": "Other Seller", "agent": True, "is_seller_partner": True}
         )
         cls.unsold = cls._create_product(cls.seller, cls.event)
-        cls.relisted = cls._create_product(cls.seller, cls.event | other_company_event)
+        cls.relisted = cls._create_product(
+            cls.seller, cls.event | other_event | other_company_event
+        )
         cls.relisted.active = False
         cls._create_product(cls.seller, other_event)
         cls._create_product(cls.seller, other_company_event)
@@ -38,6 +40,23 @@ class TestListingFeeItems(TransactionCase):
                 ],
             }
         )
+        # It was sold in the company's first event, not in the other one.
+        sale = cls.env["sale.order"].create(
+            {
+                "partner_id": other_seller.id,
+                "order_line": [
+                    (
+                        0,
+                        0,
+                        {
+                            "product_id": cls.relisted.id,
+                            "source_event_id": cls.event.id,
+                        },
+                    )
+                ],
+            }
+        )
+        invoice.invoice_line_ids.sale_line_ids = sale.order_line
         cls.commission = cls.env["commission"].create(
             {"name": "Commission", "fix_qty": 10}
         )
@@ -90,7 +109,8 @@ class TestListingFeeItems(TransactionCase):
                 ],
             }
         )
-        # The relisted product's event of the other company is left out.
+        # The relisted product's other events, unsold or of another company, are
+        # left out.
         self.assertEqual(settlement.event_ids, self.event)
         return settlement
 
