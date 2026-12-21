@@ -26,8 +26,8 @@ class TestListingFeeItems(TransactionCase):
             cls.seller, cls.event | cls.other_event | other_company_event
         )
         cls.relisted.active = False
-        cls._create_product(cls.seller, cls.other_event)
-        cls._create_product(cls.seller, other_company_event)
+        cls.other_event_product = cls._create_product(cls.seller, cls.other_event)
+        cls.other_company_product = cls._create_product(cls.seller, other_company_event)
         cls._create_product(other_seller, cls.event)
         # The settled sale: the relisted product, sold in the company's event.
         invoice = cls.env["account.move"].create(
@@ -132,3 +132,19 @@ class TestListingFeeItems(TransactionCase):
         """Without a sold event, all the product's events of the company count."""
         self.agent_line.object_id.sale_line_ids.source_event_id = False
         self._create_settlement(self.event | self.other_event)
+
+    def test_recompute_fixes_settled_and_leaves_invoiced(self):
+        """The upgrade recomputes settled settlements, never invoiced ones."""
+        settled = self._create_settlement()
+        invoiced = self._create_settlement()
+        invoiced.state = "invoiced"
+        # Counts and claims as the generator bug left them.
+        self.other_event_product.settlement_id = settled
+        settled.number_of_items = 3
+        self.other_company_product.settlement_id = invoiced
+        invoiced.number_of_items = 4
+        (settled | invoiced)._recompute_listing_fee_items()
+        self.assertEqual(settled.number_of_items, 2)
+        self.assertFalse(self.other_event_product.settlement_id)
+        self.assertEqual(invoiced.number_of_items, 4)
+        self.assertEqual(self.other_company_product.settlement_id, invoiced)
