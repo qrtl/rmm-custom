@@ -66,9 +66,10 @@ class SellerInfoGuardMixin(models.AbstractModel):
             return False
         if not subpath and operator in ("=", "!=") and value is False:
             return True
-        if subpath == "user_ids":
-            return operator in ("=", "in") and value in (self.env.uid, [self.env.uid])
+        # The ORM may hand a single value over as a one-element list or tuple.
         ids = value if isinstance(value, (list, tuple)) else [value]
+        if subpath == "user_ids":
+            return operator in ("=", "in") and list(ids) == [self.env.uid]
         if subpath or operator not in ("=", "in") or not ids:
             return False
         # bool is an int: ('seller_id', '=', True) must not pass as partner id 1.

@@ -77,10 +77,11 @@ class TestProductSeller(TransactionCase):
         self.assertEqual(
             template_model.search([("seller_id", "=", self.seller.id)]), self.template
         )
-        self.assertEqual(
-            product_model.search([("seller_id.user_ids", "in", self.own_user.id)]),
-            self.product,
-        )
+        for value in (self.own_user.id, [self.own_user.id], (self.own_user.id,)):
+            self.assertEqual(
+                product_model.search([("seller_id.user_ids", "in", value)]),
+                self.product,
+            )
         with self.assertRaises(AccessError):
             template_model.search([("seller_id", "=", self.other_seller.id)])
 
