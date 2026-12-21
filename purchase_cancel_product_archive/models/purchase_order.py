@@ -127,7 +127,7 @@ class PurchaseOrder(models.Model):
         self.cancel_archived_product_ids = False
 
     def _apply_product_archive(self, action=None):
-        """Archive or restore the orders' products as the action, or the pending one, says."""
+        """Archive or restore the orders' products as the action or pending one says."""
         for order in self.sudo().with_context(active_test=False):
             order_action = action or order.product_archive_pending
             try:
