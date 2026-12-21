@@ -6,6 +6,7 @@ import re
 from odoo import _, api, models
 from odoo.exceptions import AccessError
 from odoo.osv import expression
+from odoo.osv.query import Query
 
 
 class SellerInfoGuardMixin(models.AbstractModel):
@@ -66,6 +67,10 @@ class SellerInfoGuardMixin(models.AbstractModel):
             return False
         if not subpath and operator in ("=", "!=") and value is False:
             return True
+        if isinstance(value, Query):
+            # A subquery from a search through a related field: resolve it.
+            self.env.cr.execute(*value.select())
+            value = [row[0] for row in self.env.cr.fetchall()]
         # The ORM may hand a single value over as a one-element list or tuple.
         ids = value if isinstance(value, (list, tuple)) else [value]
         if subpath == "user_ids":

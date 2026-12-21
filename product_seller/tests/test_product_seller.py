@@ -82,6 +82,15 @@ class TestProductSeller(TransactionCase):
                 product_model.search([("seller_id.user_ids", "in", value)]),
                 self.product,
             )
+        # A search through a related seller field passes the partners as a subquery.
+        own_partners = (
+            self.env["res.partner"]
+            .with_user(self.own_user)
+            ._search([("user_ids", "in", self.own_user.id)])
+        )
+        self.assertEqual(
+            template_model.search([("seller_id", "in", own_partners)]), self.template
+        )
         with self.assertRaises(AccessError):
             template_model.search([("seller_id", "=", self.other_seller.id)])
 
