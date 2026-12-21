@@ -16,6 +16,10 @@ class ProductProduct(models.Model):
 
     @api.model
     def _get_sold_product_ids(self):
+        # The query reads the database: write pending changes first.
+        self.env["sale.order.line"].flush(["product_id", "state", "qty_delivered"])
+        self.flush(["active", "product_tmpl_id"])
+        self.env["product.template"].flush(["type"])
         self.env.cr.execute(
             """
             SELECT
