@@ -13,7 +13,7 @@ class TestListingFeeItems(TransactionCase):
         cls.company = cls.env.company
         other_company = cls.env["res.company"].create({"name": "Other Company"})
         cls.event = cls._create_event("Event A", cls.company)
-        other_event = cls._create_event("Event B", cls.company)
+        cls.other_event = cls._create_event("Event B", cls.company)
         other_company_event = cls._create_event("Event C", other_company)
         cls.seller = cls.env["res.partner"].create(
             {"name": "Seller", "agent": True, "is_seller_partner": True}
@@ -23,10 +23,10 @@ class TestListingFeeItems(TransactionCase):
         )
         cls.unsold = cls._create_product(cls.seller, cls.event)
         cls.relisted = cls._create_product(
-            cls.seller, cls.event | other_event | other_company_event
+            cls.seller, cls.event | cls.other_event | other_company_event
         )
         cls.relisted.active = False
-        cls._create_product(cls.seller, other_event)
+        cls._create_product(cls.seller, cls.other_event)
         cls._create_product(cls.seller, other_company_event)
         cls._create_product(other_seller, cls.event)
         # The settled sale: the relisted product, sold in the company's event.
@@ -88,7 +88,7 @@ class TestListingFeeItems(TransactionCase):
         product.event_ids = events
         return product
 
-    def _create_settlement(self):
+    def _create_settlement(self, events=None):
         today = fields.Date.today()
         settlement = self.env["commission.settlement"].create(
             {
@@ -109,9 +109,9 @@ class TestListingFeeItems(TransactionCase):
                 ],
             }
         )
-        # The relisted product's other events, unsold or of another company, are
-        # left out.
-        self.assertEqual(settlement.event_ids, self.event)
+        # The relisted product's event of another company is always left out, and
+        # its unsold one when the sold event is recorded.
+        self.assertEqual(settlement.event_ids, events or self.event)
         return settlement
 
     def test_items_of_settled_event_charged_once(self):
@@ -127,3 +127,8 @@ class TestListingFeeItems(TransactionCase):
         rebilled = self._create_settlement()
         self.assertEqual(rebilled.number_of_items, 2)
         self.assertEqual((self.unsold | self.relisted).settlement_id, rebilled)
+
+    def test_unrecorded_sold_event_keeps_company_events(self):
+        """Without a sold event, all the product's events of the company count."""
+        self.agent_line.object_id.sale_line_ids.source_event_id = False
+        self._create_settlement(self.event | self.other_event)
