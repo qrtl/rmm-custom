@@ -27,6 +27,26 @@ class TestListingFeeItems(TransactionCase):
         cls._create_product(cls.seller, other_event)
         cls._create_product(cls.seller, other_company_event)
         cls._create_product(other_seller, cls.event)
+        # The settled sale: the relisted product, sold in the company's event.
+        invoice = cls.env["account.move"].create(
+            {
+                "move_type": "out_invoice",
+                "partner_id": other_seller.id,
+                "invoice_date": fields.Date.today(),
+                "invoice_line_ids": [
+                    (0, 0, {"product_id": cls.relisted.id, "price_unit": 100})
+                ],
+            }
+        )
+        cls.agent_line = cls.env["account.invoice.line.agent"].create(
+            {
+                "object_id": invoice.invoice_line_ids.id,
+                "agent_id": cls.seller.id,
+                "commission_id": cls.env["commission"]
+                .create({"name": "Commission", "fix_qty": 10})
+                .id,
+            }
+        )
 
     @classmethod
     def _create_event(cls, name, company):
@@ -56,9 +76,11 @@ class TestListingFeeItems(TransactionCase):
                 "date_from": today,
                 "date_to": today,
                 "company_id": self.company.id,
+                "line_ids": [(0, 0, {"invoice_agent_line_id": self.agent_line.id})],
             }
         )
-        settlement.event_ids = self.event
+        # The relisted product's event of the other company is left out.
+        self.assertEqual(settlement.event_ids, self.event)
         return settlement
 
     def test_items_of_settled_event_charged_once(self):
