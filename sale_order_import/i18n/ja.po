@@ -337,3 +337,13 @@ msgstr "取込経路"
 #: model:ir.model.constraint,message:sale_order_import.constraint_sale_order_import_route_order_ref_uniq
 msgid "This source order has already been imported through this route."
 msgstr "この元注文は、この取込経路ですでに取り込まれています。"
+
+#. module: sale_order_import
+#: model:ir.model.constraint,message:sale_order_import.constraint_sale_import_route_name_company_uniq
+msgid "A sales import route with this name already exists in the company."
+msgstr "同じ名前の販売取込経路が、この会社にすでにあります。"
+
+#. module: sale_order_import
+#: model_terms:ir.ui.view,arch_db:sale_order_import.sale_import_route_view_form
+msgid "Archived"
+msgstr "アーカイブ済"

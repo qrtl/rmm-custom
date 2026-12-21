@@ -6,13 +6,17 @@ import io
 from collections import defaultdict
 from datetime import datetime
 
+from psycopg2.errors import LockNotAvailable
+
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
 from odoo.tools import pycompat
 
+from odoo.addons.queue_job.exception import RetryableJobError
+
 FIELD_KEYS = {0: "field", 1: "label", 2: "field_type", 3: "required"}
 FIELD_VALS = [
-    ["order_group", "Group", "float", True],
+    ["order_group", "Group", "char", True],
     ["product_id", "Line Product", "char", True],
     ["line_name", "Line Description", "char", False],
     ["price_unit", "Line Unit Price", "float", True],
@@ -270,8 +274,8 @@ class ImportSale(models.TransientModel):
     @api.model
     def _get_source_order_ref(self, order_group):
         """Return the source system's order number that the Group column holds."""
-        value = float(order_group)
-        return str(int(value)) if value.is_integer() else str(value)
+        # Kept as text: a number would merge long or differently written values.
+        return str(order_group).strip()
 
     @api.model
     def _get_partner_dict(self, partner_value, partner_dict):
@@ -692,6 +696,8 @@ class ImportSale(models.TransientModel):
                 self.env.uid,
             )
             if self.asynchronous:
+                # Queued orders report in their jobs, not in this log.
+                log.state = "imported"
                 self.with_delay()._process_order(*args)
                 continue
             # Each order is processed entirely, or not at all.
@@ -732,9 +738,10 @@ class ImportSale(models.TransientModel):
         for line in line_data:
             product = self.env["product.product"].browse(line["product_id"])
             if product.type == "product":
-                quantities[product.id] += product.uom_id._compute_quantity(
-                    line["product_uom_qty"],
-                    self.env["uom.uom"].browse(line["product_uom"]),
+                quantities[product.id] += (
+                    self.env["uom.uom"]
+                    .browse(line["product_uom"])
+                    ._compute_quantity(line["product_uom_qty"], product.uom_id)
                 )
         if quantities:
             self.env["product.product"]._check_sale_availability(quantities, company)
@@ -754,7 +761,15 @@ class ImportSale(models.TransientModel):
     ):
         self._check_order_scope(route, company_id, user_id)
         importer = self.with_company(company_id)
-        importer._check_order_availability(line_data, importer.env.company)
+        try:
+            importer._check_order_availability(line_data, importer.env.company)
+        except UserError as exc:
+            # A product locked by another sale: a queued job tries again later.
+            if self.env.context.get("job_uuid") and isinstance(
+                exc.__cause__, LockNotAvailable
+            ):
+                raise RetryableJobError(str(exc)) from exc
+            raise
         order = importer._create_order(order_data, item, data_import_log_id)
         order.import_route_id = route
         for line in line_data:

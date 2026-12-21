@@ -3,6 +3,7 @@
 import base64
 import os
 
+from odoo.exceptions import UserError
 from odoo.tests import common
 from odoo.tools.misc import file_open
 from odoo.tools.safe_eval import safe_eval
@@ -281,3 +282,29 @@ class TestSaleOrderImport(common.TransactionCase):
         log = self._import("test_regular_sale_order.csv")
         self.assertEqual(log.state, "failed")
         self.assertFalse(log.sale_order_ids)
+
+    def test_import_bound_to_its_user_company_and_route(self):
+        """Queued orders check again who imports for which company and route."""
+        wizard = self.env["import.sale"]
+        company = self.env.company
+        wizard._check_order_scope(self.route, company.id, self.env.uid)
+        other_user = common.new_test_user(self.env, "other_importer")
+        with self.assertRaises(UserError):
+            wizard._check_order_scope(self.route, company.id, other_user.id)
+        other_company = self.env["res.company"].create({"name": "Other Company"})
+        with self.assertRaises(UserError):
+            wizard._check_order_scope(self.route, other_company.id, self.env.uid)
+        self.route.active = False
+        with self.assertRaises(UserError):
+            wizard._check_order_scope(self.route, company.id, self.env.uid)
+        self.route.active = True
+        import_wizard = wizard.create(
+            {
+                "route_id": self.route.id,
+                "asynchronous": False,
+                "input_file": base64.encodebytes(b"Group"),
+                "datas_fname": "empty.csv",
+            }
+        )
+        with self.assertRaises(UserError):
+            import_wizard.with_company(other_company).import_sale_data()
