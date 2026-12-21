@@ -53,3 +53,46 @@ class TestStockQuantSaleOrder(TransactionCase):
         quant = self._stock(1, owner=self.customer)
         with self.assertRaises(UserError):
             self._sell(quant)
+
+    def test_unreserved_confirmed_order_is_not_sellable(self):
+        quant = self._stock(3)
+        order = self.env["sale.order"].create(
+            {
+                "partner_id": self.customer.id,
+                "order_line": [
+                    (0, 0, {"product_id": quant.product_id.id, "product_uom_qty": 2})
+                ],
+            }
+        )
+        order.action_confirm()
+        order.picking_ids.do_unreserve()
+        with self.assertRaises(UserError):
+            self._sell(quant)
+
+    def test_other_company_blocks_single_item_and_its_stock(self):
+        other_company = self.env["res.company"].create({"name": "Other Company"})
+        self.user.company_ids |= other_company
+        quant = self._stock(1)
+        self.env["sale.order"].with_company(other_company).create(
+            {
+                "partner_id": self.customer.id,
+                "order_line": [(0, 0, {"product_id": quant.product_id.id})],
+            }
+        )
+        with self.assertRaises(UserError):
+            self._sell(quant)
+        other_stock = (
+            self.env["stock.warehouse"]
+            .search([("company_id", "=", other_company.id)], limit=1)
+            .lot_stock_id
+        )
+        product = self.env["product.product"].create(
+            {"name": "Other Item", "type": "product"}
+        )
+        self.env["stock.quant"].with_company(other_company)._update_available_quantity(
+            product, other_stock, 1
+        )
+        with self.assertRaises(UserError):
+            self._sell(
+                self.env["stock.quant"].search([("product_id", "=", product.id)])
+            )

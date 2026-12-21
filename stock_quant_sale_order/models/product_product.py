@@ -18,13 +18,16 @@ class ProductProduct(models.Model):
         try:
             with mute_logger("odoo.sql_db"), self.env.cr.savepoint():
                 self.env.cr.execute(
-                    "SELECT id FROM product_product WHERE id IN %s FOR UPDATE NOWAIT",
+                    "SELECT id FROM product_product WHERE id IN %s "
+                    "FOR NO KEY UPDATE NOWAIT",
                     (tuple(self.ids),),
                 )
                 # Locking alone does not make a sale that started earlier see this
                 # one once it commits; an update makes that sale fail and retry.
+                # Neither touches the key, so rows referencing the product can
+                # still be inserted meanwhile.
                 self.env.cr.execute(
-                    "UPDATE product_product SET id = id WHERE id IN %s",
+                    "UPDATE product_product SET write_date = write_date WHERE id IN %s",
                     (tuple(self.ids),),
                 )
         except LockNotAvailable as exc:
