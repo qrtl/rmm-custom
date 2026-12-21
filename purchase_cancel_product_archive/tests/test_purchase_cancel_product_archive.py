@@ -79,3 +79,59 @@ class TestPurchaseCancelProductArchive(TransactionCase):
             self.free.product_tmpl_id.with_user(user).action_archive()
         self.free.product_tmpl_id.with_user(manager).action_archive()
         self.assertFalse(self.free.active)
+
+    def test_deferred_restore_runs_after_order_left_draft(self):
+        order = self._create_order(self.free)
+        order.button_cancel()
+        with patch.object(
+            type(order), "_lock_archive_products", side_effect=LockNotAvailable
+        ):
+            order.button_draft()
+        order.write({"state": "sent"})
+        self.env["purchase.order"]._cron_apply_pending_product_archive()
+        self.assertTrue(self.free.active)
+        self.assertFalse(order.product_archive_pending)
+
+    def test_reset_restores_product_archived_by_another_order(self):
+        """The other order's line kept the product, then its own cancellation
+        archived it."""
+        first = self._create_order(self.free)
+        second = self._create_order(self.free)
+        first.button_cancel()
+        self.assertTrue(self.free.active)
+        second.button_cancel()
+        self.assertFalse(self.free.active)
+        first.button_draft()
+        self.assertTrue(self.free.active)
+        self.assertFalse(second.cancel_archived_product_ids)
+
+    def test_restore_keeps_variant_archived_by_hand(self):
+        attribute = self.env["product.attribute"].create(
+            {
+                "name": "Size",
+                "value_ids": [(0, 0, {"name": "S"}), (0, 0, {"name": "M"})],
+            }
+        )
+        template = self.env["product.template"].create(
+            {
+                "name": "Variants",
+                "type": "product",
+                "attribute_line_ids": [
+                    (
+                        0,
+                        0,
+                        {
+                            "attribute_id": attribute.id,
+                            "value_ids": [(6, 0, attribute.value_ids.ids)],
+                        },
+                    )
+                ],
+            }
+        )
+        sold, by_hand = template.product_variant_ids
+        by_hand.active = False
+        order = self._create_order(sold)
+        order.button_cancel()
+        order.button_draft()
+        self.assertTrue(sold.active)
+        self.assertFalse(by_hand.active)

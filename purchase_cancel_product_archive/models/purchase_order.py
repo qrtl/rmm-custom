@@ -24,7 +24,12 @@ class PurchaseOrder(models.Model):
         copy=False,
         readonly=True,
     )
-    product_archive_pending = fields.Boolean(copy=False, readonly=True)
+    product_archive_pending = fields.Selection(
+        [("archive", "Archive"), ("restore", "Restore")],
+        string="Pending Product Archiving",
+        copy=False,
+        readonly=True,
+    )
 
     @api.model
     def _get_archive_blocking_domains(self):
@@ -98,31 +103,46 @@ class PurchaseOrder(models.Model):
 
     def _restore_cancelled_products(self):
         self.ensure_one()
-        products = self.with_context(
-            active_test=False
-        ).cancel_archived_product_ids.filtered(lambda p: not p.active)
+        lines_products = self.order_line.product_id
+        products = self.cancel_archived_product_ids
+        # Another order's later cancellation archived a product this order had kept
+        # in use: this order uses it again.
+        others = self.search(
+            [
+                ("id", "!=", self.id),
+                ("cancel_archived_product_ids", "in", lines_products.ids),
+            ]
+        )
+        for other in others:
+            taken = other.cancel_archived_product_ids & lines_products
+            other.cancel_archived_product_ids -= taken
+            products |= taken
+        products = products.filtered(lambda p: not p.active)
+        # Variants first: an unarchived template with no active variant
+        # recreates all its variants, those archived by hand included.
+        products.write({"active": True})
         products.product_tmpl_id.filtered(lambda t: not t.active).write(
             {"active": True}
         )
-        products.write({"active": True})
         self.cancel_archived_product_ids = False
 
-    def _apply_product_archive(self):
-        """Archive or restore the products of the orders as their state requires."""
+    def _apply_product_archive(self, action=None):
+        """Archive or restore the orders' products as the action, or the pending one, says."""
         for order in self.sudo().with_context(active_test=False):
+            order_action = action or order.product_archive_pending
             try:
                 with mute_logger("odoo.sql_db"), self.env.cr.savepoint():
                     order._lock_archive_products()
-                    if order.state == "cancel":
+                    if order_action == "archive" and order.state == "cancel":
                         order._archive_cancelled_products()
-                    elif order.state == "draft" and order.cancel_archived_product_ids:
+                    elif order_action == "restore":
                         order._restore_cancelled_products()
                     order.product_archive_pending = False
             except (LockNotAvailable, SerializationFailure):
                 self.env["product.template"].invalidate_cache()
                 self.env["product.product"].invalidate_cache()
                 order.invalidate_cache(ids=order.ids)
-                order.product_archive_pending = True
+                order.product_archive_pending = order_action
                 _logger.info(
                     "Products of purchase order %s are in use; their archiving or "
                     "restoration is left to the next run.",
@@ -131,14 +151,15 @@ class PurchaseOrder(models.Model):
 
     def button_cancel(self):
         res = super().button_cancel()
-        self._apply_product_archive()
+        self._apply_product_archive("archive")
         return res
 
     def button_draft(self):
         res = super().button_draft()
-        self._apply_product_archive()
+        self._apply_product_archive("restore")
         return res
 
     @api.model
     def _cron_apply_pending_product_archive(self):
-        self.search([("product_archive_pending", "=", True)])._apply_product_archive()
+        orders = self.search([("product_archive_pending", "!=", False)])
+        orders._apply_product_archive()
