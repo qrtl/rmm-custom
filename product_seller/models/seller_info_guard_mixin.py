@@ -151,22 +151,30 @@ class SellerInfoGuardMixin(models.AbstractModel):
                     for fname in self.check_field_access_rights("read", None)
                     if fname not in fnames
                 ]
-        elif (
-            set(fields).intersection(fnames)
-            and not self._can_see_seller_info()
-            and not self._is_own_seller_info()
-        ):
-            self._raise_seller_info_access()
-        return super().read(fields=fields, load=load)
+            return super().read(fields=fields, load=load)
+        hidden = set(fields).intersection(fnames)
+        if not hidden or self._can_see_seller_info():
+            return super().read(fields=fields, load=load)
+        # Views keep fields hidden by groups in the arch and read them, so blank
+        # them instead of refusing the whole read.
+        result = super().read(fields=fields, load=load)
+        own_ids = {record.id for record in self if record._is_own_seller_info()}
+        for values in result:
+            if values["id"] in own_ids:
+                continue
+            for fname in hidden:
+                is_x2many = self._fields[fname].type in ("one2many", "many2many")
+                values[fname] = [] if is_x2many else False
+        return result
 
     def name_get(self):
-        if (
-            self._rec_name in self._get_seller_info_fields()
-            and not self._can_see_seller_info()
-            and not self._is_own_seller_info()
+        if self._rec_name not in self._get_seller_info_fields() or (
+            self._can_see_seller_info()
         ):
-            self._raise_seller_info_access()
-        return super().name_get()
+            return super().name_get()
+        own = self.filtered(lambda record: record._is_own_seller_info())
+        names = dict(super(SellerInfoGuardMixin, own).name_get())
+        return [(record.id, names.get(record.id, "")) for record in self]
 
     def _export_rows(self, fields, *, _is_toplevel_call=True):
         # Nested export paths reach a related model here, not in export_data().
