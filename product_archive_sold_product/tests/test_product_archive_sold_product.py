@@ -52,45 +52,11 @@ class TestProductArchiveSoldProduct(TransactionCase):
                 "product_min_qty": 1,
             }
         )
-        commissioned = self._sold_product("Commissioned")
-        agent = self.env["res.partner"].create(
-            {
-                "name": "Agent",
-                "agent": True,
-                "commission_id": self.env["commission"]
-                .create({"name": "Fixed", "fix_qty": 10})
-                .id,
-            }
-        )
-        invoice = self.env["account.move"].create(
-            {
-                "move_type": "out_invoice",
-                "partner_id": self.customer.id,
-                "invoice_line_ids": [
-                    Command.create(
-                        {
-                            "product_id": commissioned.id,
-                            "price_unit": 100,
-                            "agent_ids": [
-                                Command.create(
-                                    {
-                                        "agent_id": agent.id,
-                                        "commission_id": agent.commission_id.id,
-                                    }
-                                )
-                            ],
-                        }
-                    )
-                ],
-            }
-        )
-        invoice.action_post()
         self.env["product.product"]._process_product_archive()
         self.assertFalse(free.active)
         self.assertFalse(orderpoint.active)
         self.assertTrue(in_stock.active)
         self.assertTrue(replenished.active)
-        self.assertTrue(commissioned.active)
 
     def test_locked_product_left_for_next_run(self):
         locked = self._sold_product("Locked")

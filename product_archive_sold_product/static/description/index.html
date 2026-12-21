@@ -386,8 +386,9 @@ progress</li>
 <li>an active reordering rule with a minimum or maximum quantity</li>
 <li>a purchase or sales order line that is not confirmed yet</li>
 <li>a draft journal item</li>
-<li>an unsettled commission on a posted invoice</li>
 </ul>
+<p>Other modules add their own conditions, such as
+product_archive_sold_product_commission for unsettled commissions.</p>
 <p>Reordering rules with neither quantity are archived with the product. A
 product that another operation is using at the time is also skipped. The
 next run archives it once the conditions are met.</p>

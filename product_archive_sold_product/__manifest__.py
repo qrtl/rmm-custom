@@ -7,7 +7,7 @@
     "website": "https://www.quartile.co",
     "category": "Extra Tools",
     "license": "LGPL-3",
-    "depends": ["sale_stock", "purchase", "account_commission"],
+    "depends": ["sale_stock", "purchase"],
     "data": ["data/cron_data.xml"],
     "installable": True,
 }

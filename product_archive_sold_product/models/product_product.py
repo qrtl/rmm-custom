@@ -56,18 +56,18 @@ class ProductProduct(models.Model):
             "purchase.order.line": [("state", "in", ("draft", "sent", "to approve"))],
             "sale.order.line": [("state", "in", ("draft", "sent"))],
             "account.move.line": [("parent_state", "=", "draft")],
-            "account.invoice.line.agent": [
-                ("settled", "=", False),
-                ("invoice_id.state", "=", "posted"),
-            ],
         }
+
+    @api.model
+    def _get_archive_blocking_product_field(self, model):
+        """Return the path from a blocking model's records to their product."""
+        return "product_id"
 
     def _get_archive_blocked_product_ids(self):
         """Return the ids of the products that something in any company still uses."""
-        product_field = {"account.invoice.line.agent": "object_id.product_id"}
         blocked = set()
         for model, domain in self._get_archive_blocking_domains().items():
-            field = product_field.get(model, "product_id")
+            field = self._get_archive_blocking_product_field(model)
             records = (
                 self.env[model]
                 .sudo()

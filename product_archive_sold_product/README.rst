@@ -38,7 +38,9 @@ of its template's variants:
 - an active reordering rule with a minimum or maximum quantity
 - a purchase or sales order line that is not confirmed yet
 - a draft journal item
-- an unsettled commission on a posted invoice
+
+Other modules add their own conditions, such as
+product_archive_sold_product_commission for unsettled commissions.
 
 Reordering rules with neither quantity are archived with the product. A
 product that another operation is using at the time is also skipped. The
