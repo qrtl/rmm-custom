@@ -76,7 +76,13 @@ class TestListingFeeItems(TransactionCase):
                 "date_from": today,
                 "date_to": today,
                 "company_id": self.company.id,
-                "line_ids": [(0, 0, {"invoice_agent_line_id": self.agent_line.id})],
+                "line_ids": [
+                    (
+                        0,
+                        0,
+                        {"invoice_agent_line_id": self.agent_line.id, "date": today},
+                    )
+                ],
             }
         )
         # The relisted product's event of the other company is left out.
