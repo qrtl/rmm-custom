@@ -38,13 +38,14 @@ class TestListingFeeItems(TransactionCase):
                 ],
             }
         )
+        cls.commission = cls.env["commission"].create(
+            {"name": "Commission", "fix_qty": 10}
+        )
         cls.agent_line = cls.env["account.invoice.line.agent"].create(
             {
                 "object_id": invoice.invoice_line_ids.id,
                 "agent_id": cls.seller.id,
-                "commission_id": cls.env["commission"]
-                .create({"name": "Commission", "fix_qty": 10})
-                .id,
+                "commission_id": cls.commission.id,
             }
         )
 
@@ -80,7 +81,11 @@ class TestListingFeeItems(TransactionCase):
                     (
                         0,
                         0,
-                        {"invoice_agent_line_id": self.agent_line.id, "date": today},
+                        {
+                            "invoice_agent_line_id": self.agent_line.id,
+                            "date": today,
+                            "commission_id": self.commission.id,
+                        },
                     )
                 ],
             }
