@@ -125,13 +125,14 @@ class ProductProduct(models.Model):
             .search(
                 [
                     ("product_id", "in", singles.ids),
-                    ("state", "in", ("draft", "sent", "sale")),
+                    ("state", "in", ("draft", "sent", "sale", "done")),
                 ]
             )
-            # A confirmed line holds the item until it is delivered. The delivered
-            # quantity cannot tell: a return may set it back to zero.
+            # A confirmed line, locked (done) or not, holds the item until it is
+            # delivered. The delivered quantity cannot tell: a return may set it
+            # back to zero.
             .filtered(
-                lambda line: line.state != "sale"
+                lambda line: line.state not in ("sale", "done")
                 or any(
                     move.state != "done"
                     for move in line._get_outgoing_incoming_moves()[0]

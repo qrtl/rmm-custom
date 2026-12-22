@@ -104,39 +104,49 @@ class TestStockQuantSaleOrder(TransactionCase):
         picking.move_lines.quantity_done = picking.move_lines.product_uom_qty
         picking.button_validate()
 
+    def _sell_return_and_sell_again(self, to_refund):
+        """Confirm a sale of a single item, check that it holds the item until
+        delivered, return it, and sell it again. Return the first order."""
+        quant = self._stock(1)
+        order = self.env["sale.order"].create(
+            {
+                "partner_id": self.customer.id,
+                "order_line": [Command.create({"product_id": quant.product_id.id})],
+            }
+        )
+        order.action_confirm()
+        # The message tells the open line apart from the quantity check.
+        with self.assertRaisesRegex(UserError, "is already on"):
+            self._sell(quant)
+        self._deliver(order.picking_ids)
+        return_wizard = Form(
+            self.env["stock.return.picking"].with_context(
+                active_id=order.picking_ids.id, active_model="stock.picking"
+            )
+        ).save()
+        return_wizard.product_return_moves.to_refund = to_refund
+        self._deliver(
+            self.env["stock.picking"].browse(return_wizard.create_returns()["res_id"])
+        )
+        self.assertEqual(order.order_line.qty_delivered, 0 if to_refund else 1)
+        quant = self.env["stock.quant"].search(
+            [
+                ("product_id", "=", quant.product_id.id),
+                ("location_id", "=", self.location.id),
+                ("quantity", ">", 0),
+            ]
+        )
+        self.assertEqual(len(self._sell(quant)), 2)
+        return order
+
     def test_single_item_held_until_delivered_and_sold_again_after_return(self):
         """A return may reset the delivered quantity; it must not hold the item."""
         for to_refund in (True, False):
             with self.subTest(to_refund=to_refund):
-                quant = self._stock(1)
-                order = self.env["sale.order"].create(
-                    {
-                        "partner_id": self.customer.id,
-                        "order_line": [
-                            Command.create({"product_id": quant.product_id.id})
-                        ],
-                    }
-                )
-                order.action_confirm()
-                with self.assertRaises(UserError):
-                    self._sell(quant)
-                self._deliver(order.picking_ids)
-                return_wizard = Form(
-                    self.env["stock.return.picking"].with_context(
-                        active_id=order.picking_ids.id, active_model="stock.picking"
-                    )
-                ).save()
-                return_wizard.product_return_moves.to_refund = to_refund
-                return_picking = self.env["stock.picking"].browse(
-                    return_wizard.create_returns()["res_id"]
-                )
-                self._deliver(return_picking)
-                self.assertEqual(order.order_line.qty_delivered, 0 if to_refund else 1)
-                quant = self.env["stock.quant"].search(
-                    [
-                        ("product_id", "=", quant.product_id.id),
-                        ("location_id", "=", self.location.id),
-                        ("quantity", ">", 0),
-                    ]
-                )
-                self.assertEqual(len(self._sell(quant)), 2)
+                self._sell_return_and_sell_again(to_refund)
+
+    def test_locked_order_holds_single_item_until_delivered(self):
+        """With Lock Confirmed Sales, a confirmed order is in the state done."""
+        self.env.user.groups_id |= self.env.ref("sale.group_auto_done_setting")
+        order = self._sell_return_and_sell_again(to_refund=True)
+        self.assertEqual(order.state, "done")
