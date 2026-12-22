@@ -1,7 +1,8 @@
 # Copyright 2026 Quartile (https://www.quartile.co)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl).
 
-from odoo.exceptions import ValidationError
+from odoo import Command
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import Form
 from odoo.tests.common import TransactionCase
 
@@ -89,3 +90,28 @@ class TestPurchaseShop(TransactionCase):
             order.picking_type_id = other_type
         with self.assertRaises(ValidationError):
             order.shop_id = self.other_company_shop
+
+    def test_purchase_info_limited_to_purchase_users(self):
+        """Field groups alone neither empty an exported value nor stop a search."""
+        self._create_order(self.shop)
+        user = self.env["res.users"].create(
+            {
+                "name": "Employee",
+                "login": "purchase_shop_employee",
+                "groups_id": [
+                    Command.set(
+                        (
+                            self.env.ref("base.group_user")
+                            | self.env.ref("base.group_allow_export")
+                        ).ids
+                    )
+                ],
+            }
+        )
+        template = self.template.with_user(user)
+        self.assertEqual(template.export_data(["shop_id"])["datas"], [[""]])
+        with self.assertRaises(AccessError):
+            template.search([("shop_id", "=", self.shop.id)])
+        user.groups_id |= self.env.ref("purchase.group_purchase_user")
+        template.invalidate_cache()
+        self.assertEqual(template.shop_id, self.shop)

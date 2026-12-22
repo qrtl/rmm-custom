@@ -3,8 +3,11 @@
 
 from collections import defaultdict
 
-from odoo import api, fields, models
+from odoo import _, api, fields, models
+from odoo.exceptions import AccessError
 from odoo.osv import expression
+
+PURCHASE_INFO_GROUP = "purchase.group_purchase_user"
 
 # Product field: purchase order field it is taken from.
 PURCHASE_INFO_FIELDS = {
@@ -22,16 +25,19 @@ class ProductTemplate(models.Model):
         string="Shop Purchased",
         compute="_compute_purchase_info",
         search="_search_shop_id",
+        groups=PURCHASE_INFO_GROUP,
     )
     evaluated_by_id = fields.Many2one(
         "hr.employee",
         compute="_compute_purchase_info",
         search="_search_evaluated_by_id",
+        groups=PURCHASE_INFO_GROUP,
     )
     purchased_by_id = fields.Many2one(
         "hr.employee",
         compute="_compute_purchase_info",
         search="_search_purchased_by_id",
+        groups=PURCHASE_INFO_GROUP,
     )
 
     @api.model
@@ -49,8 +55,15 @@ class ProductTemplate(models.Model):
             .search(domain + self._get_purchase_info_line_domain())
         )
 
-    @api.depends_context("company")
+    def _can_read_purchase_info(self):
+        return self.env.su or self.user_has_groups(PURCHASE_INFO_GROUP)
+
+    @api.depends_context("company", "uid")
     def _compute_purchase_info(self):
+        # Field groups do not stop computing the value, as an export does.
+        if not self._can_read_purchase_info():
+            self.update(dict.fromkeys(PURCHASE_INFO_FIELDS, False))
+            return
         lines = self._get_purchase_info_lines(
             [("product_id.product_tmpl_id", "in", self.ids)]
         )
@@ -84,6 +97,11 @@ class ProductTemplate(models.Model):
         return {tmpl_id for tmpl_id, ids in values.items() if len(ids) == 1}
 
     def _search_purchase_info(self, fname, operator, value):
+        # Field groups do not stop a search domain.
+        if not self._can_read_purchase_info():
+            raise AccessError(
+                _("Only purchase users can search by the purchase information.")
+            )
         # Empty and negative conditions follow the shown value, which is empty when
         # there is no order or the orders disagree.
         if operator in ("=", "!=") and not value:
