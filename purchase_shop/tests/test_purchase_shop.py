@@ -62,6 +62,26 @@ class TestPurchaseShop(TransactionCase):
         self.assertFalse(self.template.shop_id)
         self.assertEqual(self.template.purchased_by_id, self.buyer)
 
+    def test_empty_and_negative_search_match_shown_value(self):
+        """Products without orders, or with disagreeing orders, show empty."""
+        without_order = self.env["product.template"].create({"name": "No order"})
+        templates = self.template | without_order
+
+        def search(operator, value):
+            return self.env["product.template"].search(
+                [("shop_id", operator, value), ("id", "in", templates.ids)]
+            )
+
+        self._create_order(self.shop)
+        self.assertEqual(search("=", False), without_order)
+        self.assertEqual(search("!=", False), self.template)
+        self.assertEqual(search("!=", self.shop.id), without_order)
+        self.assertEqual(search("not in", self.other_shop.ids), templates)
+        self._create_order(self.other_shop)
+        self.assertEqual(search("=", False), templates)
+        self.assertFalse(search("!=", False))
+        self.assertEqual(search("!=", self.shop.id), templates)
+
     def test_order_must_be_received_in_its_shop(self):
         order = self._create_order(self.shop, confirm=False)
         other_type = self.other_shop.in_type_id

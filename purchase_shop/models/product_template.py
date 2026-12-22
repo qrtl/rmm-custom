@@ -4,6 +4,7 @@
 from collections import defaultdict
 
 from odoo import api, fields, models
+from odoo.osv import expression
 
 # Product field: purchase order field it is taken from.
 PURCHASE_INFO_FIELDS = {
@@ -40,16 +41,18 @@ class ProductTemplate(models.Model):
             ("order_id.company_id", "=", self.env.company.id),
         ]
 
-    @api.depends_context("company")
-    def _compute_purchase_info(self):
-        lines = (
+    def _get_purchase_info_lines(self, domain):
+        return (
             self.env["purchase.order.line"]
             .sudo()
             .with_context(active_test=False)
-            .search(
-                [("product_id.product_tmpl_id", "in", self.ids)]
-                + self._get_purchase_info_line_domain()
-            )
+            .search(domain + self._get_purchase_info_line_domain())
+        )
+
+    @api.depends_context("company")
+    def _compute_purchase_info(self):
+        lines = self._get_purchase_info_lines(
+            [("product_id.product_tmpl_id", "in", self.ids)]
         )
         orders_by_template = defaultdict(lambda: self.env["purchase.order"])
         for line in lines:
@@ -61,17 +64,39 @@ class ProductTemplate(models.Model):
                 # Several orders that disagree identify no one.
                 template[fname] = values if len(values) == 1 else False
 
-    def _search_purchase_info(self, fname, operator, value):
-        lines = (
-            self.env["purchase.order.line"]
-            .sudo()
-            .with_context(active_test=False)
-            .search(
-                [("order_id." + PURCHASE_INFO_FIELDS[fname], operator, value)]
-                + self._get_purchase_info_line_domain()
-            )
+    def _get_purchase_info_template_ids(self, fname, operator, value):
+        lines = self._get_purchase_info_lines(
+            [("order_id." + PURCHASE_INFO_FIELDS[fname], operator, value)]
         )
-        return [("id", "in", lines.product_id.product_tmpl_id.ids)]
+        return set(lines.product_id.product_tmpl_id.ids)
+
+    def _get_identified_template_ids(self, fname):
+        """Return the ids of the templates that show a value for the field."""
+        order_fname = PURCHASE_INFO_FIELDS[fname]
+        lines = self._get_purchase_info_lines(
+            [("order_id." + order_fname, "!=", False)]
+        )
+        values = defaultdict(set)
+        for line in lines:
+            values[line.product_id.product_tmpl_id.id].add(
+                line.order_id[order_fname].id
+            )
+        return {tmpl_id for tmpl_id, ids in values.items() if len(ids) == 1}
+
+    def _search_purchase_info(self, fname, operator, value):
+        # Empty and negative conditions follow the shown value, which is empty when
+        # there is no order or the orders disagree.
+        if operator in ("=", "!=") and not value:
+            identified = self._get_identified_template_ids(fname)
+            return [("id", "not in" if operator == "=" else "in", list(identified))]
+        if operator in expression.NEGATIVE_TERM_OPERATORS:
+            matching = self._get_purchase_info_template_ids(
+                fname, expression.TERM_OPERATORS_NEGATION[operator], value
+            )
+            identified = self._get_identified_template_ids(fname)
+            return [("id", "not in", list(matching & identified))]
+        matching = self._get_purchase_info_template_ids(fname, operator, value)
+        return [("id", "in", list(matching))]
 
     def _search_shop_id(self, operator, value):
         return self._search_purchase_info("shop_id", operator, value)
