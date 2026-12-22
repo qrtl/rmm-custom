@@ -128,7 +128,15 @@ class ProductProduct(models.Model):
                     ("state", "in", ("draft", "sent", "sale")),
                 ]
             )
-            .filtered(lambda line: line.qty_delivered < line.product_uom_qty)
+            # A confirmed line holds the item until it is delivered. The delivered
+            # quantity cannot tell: a return may set it back to zero.
+            .filtered(
+                lambda line: line.state != "sale"
+                or any(
+                    move.state != "done"
+                    for move in line._get_outgoing_incoming_moves()[0]
+                )
+            )
         )
         errors = [
             _("%(product)s is already on %(order)s.")
