@@ -283,12 +283,6 @@ msgstr "または"
 #. module: sale_order_import
 #: code:addons/sale_order_import/wizards/sale_order_import.py:0
 #, python-format
-msgid "Already imported through this route; skipped."
-msgstr "この取込経路で取込済みのため、スキップしました。"
-
-#. module: sale_order_import
-#: code:addons/sale_order_import/wizards/sale_order_import.py:0
-#, python-format
 msgid "Select an import route of the current company."
 msgstr "操作中の会社の取込経路を選択してください。"
 
@@ -332,11 +326,6 @@ msgstr "販売取込経路"
 #: model:ir.model.fields,field_description:sale_order_import.field_sale_order__import_route_id
 msgid "Import Route"
 msgstr "取込経路"
-
-#. module: sale_order_import
-#: model:ir.model.constraint,message:sale_order_import.constraint_sale_order_import_route_order_ref_uniq
-msgid "This source order has already been imported through this route."
-msgstr "この元注文は、この取込経路ですでに取り込まれています。"
 
 #. module: sale_order_import
 #: model:ir.model.constraint,message:sale_order_import.constraint_sale_import_route_name_company_uniq

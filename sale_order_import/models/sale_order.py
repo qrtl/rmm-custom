@@ -28,11 +28,3 @@ class SaleOrder(models.Model):
     import_route_id = fields.Many2one(
         "sale.import.route", readonly=True, copy=False, index=True
     )
-
-    _sql_constraints = [
-        (
-            "import_route_order_ref_uniq",
-            "unique(import_route_id, order_ref)",
-            "This source order has already been imported through this route.",
-        )
-    ]

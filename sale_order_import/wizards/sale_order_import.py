@@ -272,8 +272,8 @@ class ImportSale(models.TransientModel):
             error_vals["error"] = True
 
     @api.model
-    def _get_source_order_ref(self, order_group):
-        """Return the source system's order number that the Group column holds."""
+    def _get_order_group_ref(self, order_group):
+        """Return the Group value as text, kept on the order as its reference."""
         # Kept as text: a number would merge long or differently written values.
         return str(order_group).strip()
 
@@ -657,37 +657,18 @@ class ImportSale(models.TransientModel):
         return res
 
     def _process_orders(self, order_dict, order_item_dict, data_import_log_id):
-        """Process each order, skipping those already imported through the route."""
+        """Process each order on its own."""
         payment_journal = False
         if self.process_payment:
             payment_journal = self.customer_payment_journal_id
         log = self.env["data.import.log"].browse(data_import_log_id)
-        imported_refs = set(
-            self.env["sale.order"]
-            .sudo()
-            .search(
-                [
-                    ("import_route_id", "=", self.route_id.id),
-                    (
-                        "order_ref",
-                        "in",
-                        [self._get_source_order_ref(g) for g in order_item_dict],
-                    ),
-                ]
-            )
-            .mapped("order_ref")
-        )
+        # The Group restarts in every file, so it cannot tell an order already
+        # imported: the stock check refuses a single item sold twice.
         for item in order_item_dict:
-            source_ref = self._get_source_order_ref(item)
-            if source_ref in imported_refs:
-                self._log_order_error(
-                    log, item, _("Already imported through this route; skipped.")
-                )
-                continue
             args = (
                 order_dict[item],
                 order_item_dict[item],
-                source_ref,
+                self._get_order_group_ref(item),
                 data_import_log_id,
                 self.customer_invoice_journal_id,
                 payment_journal,
@@ -712,7 +693,7 @@ class ImportSale(models.TransientModel):
     def _log_order_error(self, log, item, message):
         self.env["data.import.error"].create(
             {
-                "reference": self._get_source_order_ref(item),
+                "reference": self._get_order_group_ref(item),
                 "error_message": message,
                 "log_id": log.id,
             }
