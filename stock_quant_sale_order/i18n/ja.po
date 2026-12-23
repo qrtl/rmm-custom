@@ -97,6 +97,12 @@ msgstr "販売チャネル"
 #. module: stock_quant_sale_order
 #: code:addons/stock_quant_sale_order/wizard/stock_quant_sale_order.py:0
 #, python-format
+msgid "The following products are reserved or out of stock: %s"
+msgstr "以下のプロダクトは引当済または在庫切れです: %s"
+
+#. module: stock_quant_sale_order
+#: code:addons/stock_quant_sale_order/wizard/stock_quant_sale_order.py:0
+#, python-format
 msgid "The stock location does not belong to any warehouse."
 msgstr "選択した保管ロットのロケーションがどの倉庫に属していません。"
 
@@ -125,39 +131,3 @@ msgstr "または"
 #: model:ir.model,name:stock_quant_sale_order.model_quant_sale_order_wizard
 msgid "quant.sale.order.wizard"
 msgstr ""
-
-#. module: stock_quant_sale_order
-#: code:addons/stock_quant_sale_order/models/product_product.py:0
-#, python-format
-msgid "%(product)s is already on %(order)s."
-msgstr "%(product)s はすでに %(order)s にあります。"
-
-#. module: stock_quant_sale_order
-#: code:addons/stock_quant_sale_order/models/product_product.py:0
-#, python-format
-msgid "%(product)s: %(qty)s requested, %(sellable)s can be sold."
-msgstr "%(product)s：%(qty)s を指定しましたが、販売できるのは %(sellable)s です。"
-
-#. module: stock_quant_sale_order
-#: code:addons/stock_quant_sale_order/models/product_product.py:0
-#, python-format
-msgid "%s is a single item and can only be sold once."
-msgstr "%s は一点物のため、1回だけ販売できます。"
-
-#. module: stock_quant_sale_order
-#: code:addons/stock_quant_sale_order/models/product_product.py:0
-#, python-format
-msgid "Another operation is selling these products. Please try again in a moment."
-msgstr "ほかの処理がこの商品を販売中です。しばらくしてから再実行してください。"
-
-#. module: stock_quant_sale_order
-#: code:addons/stock_quant_sale_order/wizard/stock_quant_sale_order.py:0
-#, python-format
-msgid "Select a sales channel of the current company."
-msgstr "操作中の会社の販売チャネルを選択してください。"
-
-#. module: stock_quant_sale_order
-#: code:addons/stock_quant_sale_order/wizard/stock_quant_sale_order.py:0
-#, python-format
-msgid "You cannot sell stock owned by a partner other than the company."
-msgstr "自社以外の取引先が所有する在庫は販売できません。"
