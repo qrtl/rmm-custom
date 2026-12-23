@@ -92,9 +92,8 @@ class TestPurchaseCancelProductArchive(TransactionCase):
         self.assertTrue(self.free.active)
         self.assertFalse(order.product_archive_pending)
 
-    def test_reset_restores_product_archived_by_another_order(self):
-        """The other order's line kept the product, then its own cancellation
-        archived it."""
+    def test_reset_restores_only_its_own_archiving(self):
+        """A product archived by another order's cancellation stays with that order."""
         first = self._create_order(self.free)
         second = self._create_order(self.free)
         first.button_cancel()
@@ -102,8 +101,19 @@ class TestPurchaseCancelProductArchive(TransactionCase):
         second.button_cancel()
         self.assertFalse(self.free.active)
         first.button_draft()
+        self.assertFalse(self.free.active)
+        self.assertEqual(second.cancel_archived_product_ids, self.free)
+        second.button_draft()
         self.assertTrue(self.free.active)
-        self.assertFalse(second.cancel_archived_product_ids)
+
+    def test_reset_skips_product_changed_by_hand(self):
+        order = self._create_order(self.free)
+        order.button_cancel()
+        self.free.product_tmpl_id.action_unarchive()
+        self.free.product_tmpl_id.action_archive()
+        self.assertFalse(order.cancel_archived_product_ids)
+        order.button_draft()
+        self.assertFalse(self.free.active)
 
     def test_restore_keeps_variant_archived_by_hand(self):
         attribute = self.env["product.attribute"].create(

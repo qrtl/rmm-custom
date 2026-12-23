@@ -98,26 +98,14 @@ class PurchaseOrder(models.Model):
         archived = free.with_context(active_test=False).product_variant_ids.filtered(
             "active"
         )
-        free.write({"active": False})
+        free.with_context(purchase_cancel_product_archive=True).write({"active": False})
         self.cancel_archived_product_ids |= archived
 
     def _restore_cancelled_products(self):
         self.ensure_one()
-        lines_products = self.order_line.product_id
-        products = self.cancel_archived_product_ids
-        # Another order's later cancellation archived a product this order had kept
-        # in use: this order uses it again.
-        others = self.search(
-            [
-                ("id", "!=", self.id),
-                ("cancel_archived_product_ids", "in", lines_products.ids),
-            ]
-        )
-        for other in others:
-            taken = other.cancel_archived_product_ids & lines_products
-            other.cancel_archived_product_ids -= taken
-            products |= taken
-        products = products.filtered(lambda p: not p.active)
+        products = self.cancel_archived_product_ids.filtered(
+            lambda p: not p.active
+        ).with_context(purchase_cancel_product_archive=True)
         # Variants first: an unarchived template with no active variant
         # recreates all its variants, those archived by hand included.
         products.write({"active": True})
