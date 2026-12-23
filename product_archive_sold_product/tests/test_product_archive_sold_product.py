@@ -20,11 +20,11 @@ class TestProductArchiveSoldProduct(TransactionCase):
             [("company_id", "=", cls.env.company.id)], limit=1
         )
 
-    def _sold_product(self, name, extra_qty=0):
+    def _sold_product(self, name, extra_qty=0, invoice=True):
         product = self.env["product.product"].create({"name": name, "type": "product"})
-        return self._sell(product, extra_qty)
+        return self._sell(product, extra_qty, invoice)
 
-    def _sell(self, product, extra_qty=0):
+    def _sell(self, product, extra_qty=0, invoice=True):
         self.env["stock.quant"]._update_available_quantity(
             product, self.warehouse.lot_stock_id, 1 + extra_qty
         )
@@ -39,6 +39,8 @@ class TestProductArchiveSoldProduct(TransactionCase):
         order.action_confirm()
         order.picking_ids.move_lines.quantity_done = 1
         order.picking_ids._action_done()
+        if invoice:
+            order._create_invoices().action_post()
         return product
 
     def test_archive_only_products_nothing_uses(self):
@@ -61,6 +63,19 @@ class TestProductArchiveSoldProduct(TransactionCase):
         self.assertFalse(orderpoint.active)
         self.assertTrue(in_stock.active)
         self.assertTrue(replenished.active)
+
+    def test_sale_still_to_invoice_keeps_product(self):
+        not_invoiced = self._sold_product("Not invoiced", invoice=False)
+        self.env["product.product"]._process_product_archive()
+        self.assertTrue(not_invoiced.active)
+        order = (
+            self.env["sale.order.line"]
+            .search([("product_id", "=", not_invoiced.id)])
+            .order_id
+        )
+        order._create_invoices().action_post()
+        self.env["product.product"]._process_product_archive()
+        self.assertFalse(not_invoiced.active)
 
     def test_open_document_on_any_variant_keeps_template(self):
         """A draft or open document keeps the product, also on a sibling variant."""

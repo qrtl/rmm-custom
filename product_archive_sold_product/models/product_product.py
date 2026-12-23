@@ -58,7 +58,11 @@ class ProductProduct(models.Model):
                 ("product_max_qty", ">", 0),
             ],
             "purchase.order.line": [("state", "in", ("draft", "sent", "to approve"))],
-            "sale.order.line": [("state", "in", ("draft", "sent"))],
+            "sale.order.line": [
+                "|",
+                ("state", "in", ("draft", "sent")),
+                ("invoice_status", "=", "to invoice"),
+            ],
             "account.move.line": [("parent_state", "=", "draft")],
         }
 

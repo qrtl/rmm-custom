@@ -37,6 +37,7 @@ of its template's variants:
   progress
 - an active reordering rule with a minimum or maximum quantity
 - a purchase or sales order line that is not confirmed yet
+- a confirmed sales order line that is still to invoice
 - a draft journal item
 
 Other modules add their own conditions, such as
