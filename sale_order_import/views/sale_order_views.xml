@@ -8,7 +8,6 @@
             <xpath expr="//field[@name='partner_id']" position="after">
                 <field name="imported_order" />
                 <field name="order_ref" />
-                <field name="import_route_id" />
             </xpath>
         </field>
     </record>

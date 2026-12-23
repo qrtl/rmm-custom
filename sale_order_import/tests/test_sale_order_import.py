@@ -3,7 +3,6 @@
 import base64
 import os
 
-from odoo.exceptions import UserError
 from odoo.tests import common
 from odoo.tools.misc import file_open
 from odoo.tools.safe_eval import safe_eval
@@ -51,43 +50,6 @@ class TestSaleOrderImport(common.TransactionCase):
             {"name": "Cash", "type": "cash", "code": "CASH"}
         )
         self.note = "<p>Test Note</p>"
-        self.route = self.env["sale.import.route"].create(
-            {
-                "name": "Test Route",
-                "team_id": self.team.id,
-                "warehouse_id": self.warehouse.id,
-                "picking_policy": "direct",
-                "customer_invoice_journal_id": self.env["account.journal"]
-                .search(
-                    [("company_id", "=", self.env.company.id), ("type", "=", "sale")],
-                    limit=1,
-                )
-                .id,
-                "customer_payment_journal_id": self.cash_journal_cash.id,
-            }
-        )
-        for product in self.product_01 | self.product_02 | self.product_03:
-            self._stock(product, 10)
-
-    def _stock(self, product, qty):
-        self.env["stock.quant"]._update_available_quantity(
-            product, self.warehouse.lot_stock_id, qty
-        )
-
-    def _import(self, file_name, env=None, asynchronous=False):
-        file_path = os.path.join("sale_order_import", "tests", file_name)
-        with file_open(file_path, "rb") as csv_file:
-            data = csv_file.read()
-        wizard = (env or self.env)["import.sale"].create(
-            {
-                "route_id": self.route.id,
-                "asynchronous": asynchronous,
-                "input_file": base64.encodebytes(data),
-                "datas_fname": file_path,
-            }
-        )
-        res = wizard.import_sale_data()
-        return self.env["data.import.log"].browse(safe_eval(res["domain"])[0][2])
 
     def test_01_get_order_dict_flow(self):
         """
@@ -114,7 +76,14 @@ class TestSaleOrderImport(common.TransactionCase):
         # and allow to import sale order data.
         wizard_sale = self.env["import.sale"].create(
             {
-                "route_id": self.route.id,
+                "picking_policy": "direct",
+                "customer_invoice_journal_id": self.env["account.journal"]
+                .search(
+                    [("company_id", "=", self.env.company.id), ("type", "=", "sale")],
+                    limit=1,
+                )
+                .id,
+                "customer_payment_journal_id": self.cash_journal_cash.id,
                 "asynchronous": False,
                 "input_file": base64.encodebytes(generated_file),
                 "datas_fname": file_path,
@@ -216,7 +185,14 @@ class TestSaleOrderImport(common.TransactionCase):
 
         wizard_sale = self.env["import.sale"].create(
             {
-                "route_id": self.route.id,
+                "picking_policy": "direct",
+                "customer_invoice_journal_id": self.env["account.journal"]
+                .search(
+                    [("company_id", "=", self.env.company.id), ("type", "=", "sale")],
+                    limit=1,
+                )
+                .id,
+                "customer_payment_journal_id": self.cash_journal_cash.id,
                 "asynchronous": False,
                 "input_file": base64.encodebytes(generated_file),
                 "datas_fname": file_path,
@@ -258,53 +234,8 @@ class TestSaleOrderImport(common.TransactionCase):
             len(data_import_log_id.error_ids), 2, "Check number of records for log line"
         )
 
-    def test_group_restarts_and_stock_check_stops_double_import(self):
-        """The Group restarts in every file: only the stock check may refuse an
-        order, and an order that failed can be imported again."""
-        products = self.product_01 | self.product_02 | self.product_03
-        for product, qty in zip(products, (1, 0, 1)):
-            self.env["stock.quant"].search(
-                [("product_id", "=", product.id)]
-            ).quantity = qty
-        log = self._import("test_single_items_day1.csv")
-        self.assertEqual(log.sale_order_ids.mapped("order_ref"), ["1"])
-        self.assertEqual(log.error_ids.reference, "2")
-        self.assertFalse(
-            self.env["sale.order.line"].search(
-                [("product_id", "=", self.product_02.id)]
-            )
-        )
-        self.env["stock.quant"].search(
-            [("product_id", "=", self.product_02.id)]
-        ).quantity = 1
-        log = self._import("test_single_items_day1.csv")
-        self.assertEqual(log.sale_order_ids.mapped("order_ref"), ["2"])
-        self.assertEqual(log.error_ids.reference, "1")
-        log = self._import("test_single_items_day2.csv")
-        self.assertEqual(log.state, "done")
-        self.assertEqual(log.sale_order_ids.order_line.product_id, self.product_03)
-
-    def test_row_differing_from_route_refused(self):
-        self.route.team_id = self.env["crm.team"].create({"name": "Other Team"})
-        log = self._import("test_regular_sale_order.csv")
-        self.assertEqual(log.state, "failed")
-        self.assertFalse(log.sale_order_ids)
-
-    def test_route_of_another_company_refused(self):
-        other_company = self.env["res.company"].create({"name": "Other Company"})
-        import_wizard = self.env["import.sale"].create(
-            {
-                "route_id": self.route.id,
-                "asynchronous": False,
-                "input_file": base64.encodebytes(b"Group"),
-                "datas_fname": "empty.csv",
-            }
-        )
-        with self.assertRaises(UserError):
-            import_wizard.with_company(other_company).import_sale_data()
-
     def test_import_stays_in_current_company(self):
-        """Lookups and the queued order use the current company, not the other
+        """Lookups and the queued orders use the current company, not the other
         selected company or the user's default one."""
         company = self.env.company
         other_company = self.env["res.company"].create({"name": "Other Company"})
@@ -319,16 +250,38 @@ class TestSaleOrderImport(common.TransactionCase):
             company_id=other_company.id,
             company_ids=[(6, 0, (company | other_company).ids)],
         )
-        self._import(
-            "test_single_items_day2.csv",
-            env=self.env(
+        file_path = os.path.join(
+            "sale_order_import", "tests", "test_regular_sale_order.csv"
+        )
+        with file_open(file_path, "rb") as csv_file:
+            data = csv_file.read()
+        res = (
+            self.env(
                 user=user,
                 context={"allowed_company_ids": (company | other_company).ids},
-            ),
-            asynchronous=True,
+            )["import.sale"]
+            .create(
+                {
+                    "picking_policy": "direct",
+                    "customer_invoice_journal_id": self.env["account.journal"]
+                    .search(
+                        [("company_id", "=", company.id), ("type", "=", "sale")],
+                        limit=1,
+                    )
+                    .id,
+                    "input_file": base64.encodebytes(data),
+                    "datas_fname": file_path,
+                }
+            )
+            .import_sale_data()
         )
-        job = self.env["queue.job"].search([("model_name", "=", "import.sale")])
-        Job.load(self.env, job.uuid).perform()
-        order = self.env["sale.order"].search([("import_route_id", "=", self.route.id)])
-        self.assertEqual(order.company_id, company)
-        self.assertEqual(order.warehouse_id, self.warehouse)
+        for job in self.env["queue.job"].search([("model_name", "=", "import.sale")]):
+            Job.load(self.env, job.uuid).perform()
+        orders = (
+            self.env["data.import.log"]
+            .browse(safe_eval(res["domain"])[0][2])
+            .sale_order_ids
+        )
+        self.assertEqual(len(orders), 2)
+        self.assertEqual(orders.company_id, company)
+        self.assertEqual(orders.warehouse_id, self.warehouse)

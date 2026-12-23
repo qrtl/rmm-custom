@@ -3,20 +3,15 @@
 
 import base64
 import io
-from collections import defaultdict
 from datetime import datetime
-
-from psycopg2.errors import LockNotAvailable
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
 from odoo.tools import pycompat
 
-from odoo.addons.queue_job.exception import RetryableJobError
-
 FIELD_KEYS = {0: "field", 1: "label", 2: "field_type", 3: "required"}
 FIELD_VALS = [
-    ["order_group", "Group", "char", True],
+    ["order_group", "Group", "float", True],
     ["product_id", "Line Product", "char", True],
     ["line_name", "Line Description", "char", False],
     ["price_unit", "Line Unit Price", "float", True],
@@ -52,33 +47,41 @@ class ImportSale(models.TransientModel):
     _inherit = "data.import"
 
     @api.model
-    def _default_route_id(self):
-        routes = self.env["sale.import.route"].search(
-            [("company_id", "=", self.env.company.id)]
-        )
-        return routes if len(routes) == 1 else False
+    def _default_picking_policy(self):
+        """Get picking policy"""
+        return self.env.company.picking_policy
+
+    @api.model
+    def _default_customer_invoice_journal(self):
+        """Get customer invoice journal"""
+        return self.env.company.customer_invoice_journal_id
+
+    @api.model
+    def _default_customer_payment_journal(self):
+        """Get customer payment journal"""
+        return self.env.company.customer_payment_journal_id
 
     input_file = fields.Binary(
         string="Sale Order File (.csv Format)",
         required=True,
     )
     datas_fname = fields.Char(string="File Path")
-    route_id = fields.Many2one(
-        "sale.import.route",
-        string="Import Route",
+    picking_policy = fields.Selection(
+        [("direct", "As soon as possible"), ("one", "When all products are ready")],
+        string="Shipping Policy",
         required=True,
-        default=_default_route_id,
-        domain="[('company_id', '=', company_id)]",
+        default=_default_picking_policy,
     )
-    company_id = fields.Many2one(
-        "res.company", required=True, default=lambda self: self.env.company
-    )
-    picking_policy = fields.Selection(related="route_id.picking_policy")
     customer_invoice_journal_id = fields.Many2one(
-        related="route_id.customer_invoice_journal_id"
+        "account.journal",
+        string="Customer Invoice Journal",
+        required=True,
+        default=_default_customer_invoice_journal,
     )
     customer_payment_journal_id = fields.Many2one(
-        related="route_id.customer_payment_journal_id"
+        "account.journal",
+        string="Customer Payment Journal",
+        default=_default_customer_payment_journal,
     )
     asynchronous = fields.Boolean(string="Import Asynchronously", default=True)
     process_payment = fields.Boolean("Process Payments")
@@ -257,26 +260,6 @@ class ImportSale(models.TransientModel):
                     "warehouse_id": warehouse_dict[warehouse_value],
                     "note": notes,
                 }
-
-    def _check_route_values(self, error_vals, warehouse_id, team_id):
-        """Refuse a row whose warehouse or team differs from the route."""
-        route = self.route_id
-        if warehouse_id and warehouse_id != route.warehouse_id.id:
-            error_vals["error_message"] += (
-                _("Warehouse differs from the import route: %s") % route.name + "\n"
-            )
-            error_vals["error"] = True
-        if team_id and team_id != route.team_id.id:
-            error_vals["error_message"] += (
-                _("Team differs from the import route: %s") % route.name + "\n"
-            )
-            error_vals["error"] = True
-
-    @api.model
-    def _get_order_group_ref(self, order_group):
-        """Return the Group value as text, kept on the order as its reference."""
-        # Kept as text: a number would merge long or differently written values.
-        return str(order_group).strip()
 
     @api.model
     def _get_partner_dict(self, partner_value, partner_dict):
@@ -461,10 +444,6 @@ class ImportSale(models.TransientModel):
 
     def import_sale_data(self):
         self.ensure_one()
-        if self.route_id.company_id != self.env.company:
-            raise UserError(_("Select an import route of the current company."))
-        if self.process_payment and not self.customer_payment_journal_id:
-            raise UserError(_("Set a payment journal on the import route."))
         self = self.with_context(allowed_company_ids=self.env.company.ids)
         ctx = self._context.copy()
         model = self.env["ir.model"].sudo().search([("model", "=", "sale.order")])
@@ -569,11 +548,6 @@ class ImportSale(models.TransientModel):
                 carrier_dict,
             )
 
-            self._check_route_values(
-                error_vals,
-                warehouse_dict.get(warehouse_value),
-                team_dict.get(team_value),
-            )
             taxes = []
             qty, price_unit_value = self._get_order_value(
                 error_vals, taxes, taxes_id, price_unit, product_qty
@@ -627,71 +601,32 @@ class ImportSale(models.TransientModel):
                         "input_file": ir_attachment.id,
                         "import_user_id": self.env.user.id,
                         "import_date": datetime.now(),
-                        "state": "imported" if self.asynchronous else "done",
+                        "state": "done",
                         "model_id": model.id,
                     }
                 )
                 .id
             )
-            self._process_orders(order_dict, order_item_dict, data_import_log_id)
+            payment_journal = False
+            if self.process_payment:
+                payment_journal = self.customer_payment_journal_id
+            for item in order_item_dict:
+                self_delay = self
+                if self.asynchronous:
+                    self_delay = self.with_delay()
+                self_delay._process_order(
+                    order_dict[item],
+                    order_item_dict[item],
+                    item,
+                    data_import_log_id,
+                    self.customer_invoice_journal_id,
+                    payment_journal,
+                )
 
         res = self.sudo().env.ref("base_data_import.data_import_log_action")
         res = res.read()[0]
         res["domain"] = str([("id", "in", [data_import_log_id])])
         return res
-
-    def _process_orders(self, order_dict, order_item_dict, data_import_log_id):
-        """Process each order on its own."""
-        payment_journal = False
-        if self.process_payment:
-            payment_journal = self.customer_payment_journal_id
-        log = self.env["data.import.log"].browse(data_import_log_id)
-        # The Group restarts in every file, so it cannot tell an order already
-        # imported: the stock check refuses a single item sold twice.
-        for item in order_item_dict:
-            args = (
-                order_dict[item],
-                order_item_dict[item],
-                self._get_order_group_ref(item),
-                data_import_log_id,
-                self.customer_invoice_journal_id,
-                payment_journal,
-                self.route_id,
-            )
-            if self.asynchronous:
-                self.with_delay()._process_order(*args)
-                continue
-            # Each order is processed entirely, or not at all.
-            try:
-                with self.env.cr.savepoint():
-                    self._process_order(*args)
-            except Exception as exc:
-                self.env.clear()
-                log.sudo().state = "failed"
-                self._log_order_error(log, item, str(exc))
-
-    def _log_order_error(self, log, item, message):
-        self.env["data.import.error"].create(
-            {
-                "reference": self._get_order_group_ref(item),
-                "error_message": message,
-                "log_id": log.id,
-            }
-        )
-
-    @api.model
-    def _check_order_availability(self, line_data, company):
-        quantities = defaultdict(float)
-        for line in line_data:
-            product = self.env["product.product"].browse(line["product_id"])
-            if product.type == "product":
-                quantities[product.id] += (
-                    self.env["uom.uom"]
-                    .browse(line["product_uom"])
-                    ._compute_quantity(line["product_uom_qty"], product.uom_id)
-                )
-        if quantities:
-            self.env["product.product"]._check_sale_availability(quantities, company)
 
     @api.model
     def _process_order(
@@ -702,19 +637,8 @@ class ImportSale(models.TransientModel):
         data_import_log_id,
         invoice_journal,
         payment_journal,
-        route,
     ):
-        try:
-            self._check_order_availability(line_data, self.env.company)
-        except UserError as exc:
-            # A product locked by another sale: a queued job tries again later.
-            if self.env.context.get("job_uuid") and isinstance(
-                exc.__cause__, LockNotAvailable
-            ):
-                raise RetryableJobError(str(exc)) from exc
-            raise
         order = self._create_order(order_data, item, data_import_log_id)
-        order.import_route_id = route
         for line in line_data:
             if not line["invoiceable"]:
                 order.invoiceable = False
