@@ -79,6 +79,14 @@ Authors
 Maintainers
 -----------
 
+.. |maintainer-yurikamori33| image:: https://github.com/yurikamori33.png?size=40px
+    :target: https://github.com/yurikamori33
+    :alt: yurikamori33
+
+Current maintainer:
+
+|maintainer-yurikamori33| 
+
 This module is part of the `qrtl/rmm-custom <https://github.com/qrtl/rmm-custom/tree/15.0/product_archive_sold_product>`_ project on GitHub.
 
 You are welcome to contribute.

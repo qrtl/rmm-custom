@@ -6,6 +6,7 @@ from unittest.mock import patch
 from psycopg2.errors import LockNotAvailable
 
 from odoo import Command
+from odoo.tests import Form
 from odoo.tests.common import TransactionCase
 
 
@@ -21,6 +22,9 @@ class TestProductArchiveSoldProduct(TransactionCase):
 
     def _sold_product(self, name, extra_qty=0):
         product = self.env["product.product"].create({"name": name, "type": "product"})
+        return self._sell(product, extra_qty)
+
+    def _sell(self, product, extra_qty=0):
         self.env["stock.quant"]._update_available_quantity(
             product, self.warehouse.lot_stock_id, 1 + extra_qty
         )
@@ -57,6 +61,67 @@ class TestProductArchiveSoldProduct(TransactionCase):
         self.assertFalse(orderpoint.active)
         self.assertTrue(in_stock.active)
         self.assertTrue(replenished.active)
+
+    def test_open_document_on_any_variant_keeps_template(self):
+        """A draft or open document keeps the product, also on a sibling variant."""
+        quoted = self._sold_product("Quoted")
+        self.env["sale.order"].create(
+            {
+                "partner_id": self.customer.id,
+                "order_line": [Command.create({"product_id": quoted.id})],
+            }
+        )
+        ordered = self._sold_product("Ordered again")
+        self.env["sale.order"].create(
+            {
+                "partner_id": self.customer.id,
+                "order_line": [Command.create({"product_id": ordered.id})],
+            }
+        ).action_confirm()
+        billed = self._sold_product("Billed")
+        self.env["account.move"].create(
+            {
+                "move_type": "out_invoice",
+                "partner_id": self.customer.id,
+                "invoice_line_ids": [
+                    Command.create({"product_id": billed.id, "price_unit": 1})
+                ],
+            }
+        )
+        attribute = self.env["product.attribute"].create(
+            {
+                "name": "Size",
+                "value_ids": [
+                    Command.create({"name": "S"}),
+                    Command.create({"name": "M"}),
+                ],
+            }
+        )
+        template = self.env["product.template"].create(
+            {
+                "name": "Two sizes",
+                "type": "product",
+                "attribute_line_ids": [
+                    Command.create(
+                        {
+                            "attribute_id": attribute.id,
+                            "value_ids": [Command.set(attribute.value_ids.ids)],
+                        }
+                    )
+                ],
+            }
+        )
+        sold_variant, sibling = template.product_variant_ids
+        self._sell(sold_variant)
+        order_form = Form(self.env["purchase.order"])
+        order_form.partner_id = self.customer
+        with order_form.order_line.new() as line_form:
+            line_form.product_id = sibling
+        order_form.save()
+        self.env["product.product"]._process_product_archive()
+        self.assertTrue(
+            all((quoted | ordered | billed | sold_variant).mapped("active"))
+        )
 
     def test_locked_product_left_for_next_run(self):
         locked = self._sold_product("Locked")

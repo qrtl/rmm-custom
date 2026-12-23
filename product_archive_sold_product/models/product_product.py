@@ -99,11 +99,8 @@ class ProductProduct(models.Model):
         try:
             with mute_logger("odoo.sql_db"), self.env.cr.savepoint():
                 self._lock_for_archive()
-                self.orderpoint_ids.write({"active": False})
                 self.product_tmpl_id.write({"active": False})
         except (LockNotAvailable, SerializationFailure):
-            self.invalidate_cache(ids=self.ids)
-            self.product_tmpl_id.invalidate_cache(ids=self.product_tmpl_id.ids)
             _logger.info(
                 "Product %s is in use; its archiving is left to the next run.", self.id
             )
