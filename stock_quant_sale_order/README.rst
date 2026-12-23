@@ -29,6 +29,9 @@ Stock Quant Sale Order
 This module does the following:
 
 - Create sale order for selected stock quant(s).
+- Check the selected quants when the wizard opens and again when the
+  sales order is created: quants that are reserved or out of stock, or
+  whose product is on an active sales order, are refused.
 
 **Table of contents**
 
@@ -55,6 +58,17 @@ Authors
 
 Maintainers
 -----------
+
+.. |maintainer-yurikamori33| image:: https://github.com/yurikamori33.png?size=40px
+    :target: https://github.com/yurikamori33
+    :alt: yurikamori33
+.. |maintainer-smorita7749| image:: https://github.com/smorita7749.png?size=40px
+    :target: https://github.com/smorita7749
+    :alt: smorita7749
+
+Current maintainers:
+
+|maintainer-yurikamori33| |maintainer-smorita7749| 
 
 This module is part of the `qrtl/rmm-custom <https://github.com/qrtl/rmm-custom/tree/15.0/stock_quant_sale_order>`_ project on GitHub.
 

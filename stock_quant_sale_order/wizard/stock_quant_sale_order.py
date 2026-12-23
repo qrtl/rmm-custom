@@ -7,21 +7,18 @@ from odoo.exceptions import UserError
 
 class QuantSaleOrderWizard(models.TransientModel):
     _name = "quant.sale.order.wizard"
+    _description = "Quant Sale Order Wizard"
 
     partner_id = fields.Many2one("res.partner", string="Customer", required=True)
     team_id = fields.Many2one("crm.team", string="Sales Channel", required=True)
 
-    @api.model
-    def default_get(self, fields):
+    def _check_quants(self, quant_ids):
         """Raise to warning in
         - selected quants not in same location.
         - selected quants are already create sale order.
-        - selected quants company is not same to user company.
+        - selected quants company is not one of the selected companies.
+        - selected quants are reserved or out of stock.
         """
-        context = dict(self._context or {})
-        active_ids = context.get("active_ids", [])
-        active_model = context.get("active_model")
-        quant_ids = self.env[active_model].browse(active_ids)
         source_location = quant_ids[0].location_id
         if any(q.location_id != source_location for q in quant_ids):
             raise UserError(_("Please select quants that are in the same " "Location."))
@@ -53,13 +50,28 @@ class QuantSaleOrderWizard(models.TransientModel):
                 )
                 % error_msg
             )
-        if any(self.env.user.company_id.id != q.company_id.id for q in quant_ids):
+        if any(q.company_id not in self.env.companies for q in quant_ids):
             raise UserError(
                 _(
                     "You cannot create sales order from stock "
                     "quants that belongs to other company."
                 )
             )
+        unavailable = quant_ids.filtered(
+            lambda q: q.quantity <= 0 or q.reserved_quantity
+        )
+        if unavailable:
+            raise UserError(
+                _("The following products are reserved or out of stock: %s")
+                % ", ".join(unavailable.product_id.mapped("display_name"))
+            )
+
+    @api.model
+    def default_get(self, fields):
+        context = dict(self._context or {})
+        active_ids = context.get("active_ids", [])
+        active_model = context.get("active_model")
+        self._check_quants(self.env[active_model].browse(active_ids))
         return super(QuantSaleOrderWizard, self).default_get(fields)
 
     def action_create_sale_order(self):
@@ -68,13 +80,15 @@ class QuantSaleOrderWizard(models.TransientModel):
         active_ids = context.get("active_ids", [])
         stock_quant_obj = self.env["stock.quant"]
         quant_ids = stock_quant_obj.browse(active_ids)
+        self._check_quants(quant_ids)
+        self = self.with_company(quant_ids.company_id)
         warehouse_id = self.get_warehouse_id(quant_ids[0].location_id)
         sale_order_obj = self.env["sale.order"]
         sale_order_line_obj = self.env["sale.order.line"]
         order_vals = {
             "partner_id": self.partner_id.id,
             "team_id": self.team_id.id,
-            "company_id": self.env.user.company_id.id,
+            "company_id": self.env.company.id,
             "state": "draft",
             "warehouse_id": warehouse_id.id,
         }
@@ -107,7 +121,7 @@ class QuantSaleOrderWizard(models.TransientModel):
         warehouse_id = stock_warehouse_obj.search(
             [
                 ("view_location_id", "in", location_list),
-                ("company_id", "=", self.env.user.company_id.id),
+                ("company_id", "=", self.env.company.id),
             ],
             limit=1,
         )
