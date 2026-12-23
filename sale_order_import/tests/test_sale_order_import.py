@@ -8,6 +8,8 @@ from odoo.tests import common
 from odoo.tools.misc import file_open
 from odoo.tools.safe_eval import safe_eval
 
+from odoo.addons.queue_job.job import Job
+
 
 class TestSaleOrderImport(common.TransactionCase):
     """
@@ -72,14 +74,14 @@ class TestSaleOrderImport(common.TransactionCase):
             product, self.warehouse.lot_stock_id, qty
         )
 
-    def _import(self, file_name):
+    def _import(self, file_name, env=None, asynchronous=False):
         file_path = os.path.join("sale_order_import", "tests", file_name)
         with file_open(file_path, "rb") as csv_file:
             data = csv_file.read()
-        wizard = self.env["import.sale"].create(
+        wizard = (env or self.env)["import.sale"].create(
             {
                 "route_id": self.route.id,
-                "asynchronous": False,
+                "asynchronous": asynchronous,
                 "input_file": base64.encodebytes(data),
                 "datas_fname": file_path,
             }
@@ -288,22 +290,9 @@ class TestSaleOrderImport(common.TransactionCase):
         self.assertEqual(log.state, "failed")
         self.assertFalse(log.sale_order_ids)
 
-    def test_import_bound_to_its_user_company_and_route(self):
-        """Queued orders check again who imports for which company and route."""
-        wizard = self.env["import.sale"]
-        company = self.env.company
-        wizard._check_order_scope(self.route, company.id, self.env.uid)
-        other_user = common.new_test_user(self.env, "other_importer")
-        with self.assertRaises(UserError):
-            wizard._check_order_scope(self.route, company.id, other_user.id)
+    def test_route_of_another_company_refused(self):
         other_company = self.env["res.company"].create({"name": "Other Company"})
-        with self.assertRaises(UserError):
-            wizard._check_order_scope(self.route, other_company.id, self.env.uid)
-        self.route.active = False
-        with self.assertRaises(UserError):
-            wizard._check_order_scope(self.route, company.id, self.env.uid)
-        self.route.active = True
-        import_wizard = wizard.create(
+        import_wizard = self.env["import.sale"].create(
             {
                 "route_id": self.route.id,
                 "asynchronous": False,
@@ -313,3 +302,33 @@ class TestSaleOrderImport(common.TransactionCase):
         )
         with self.assertRaises(UserError):
             import_wizard.with_company(other_company).import_sale_data()
+
+    def test_import_stays_in_current_company(self):
+        """Lookups and the queued order use the current company, not the other
+        selected company or the user's default one."""
+        company = self.env.company
+        other_company = self.env["res.company"].create({"name": "Other Company"})
+        self.env["stock.warehouse"].search(
+            [("company_id", "=", other_company.id)]
+        ).name = self.warehouse.name
+        user = common.new_test_user(
+            self.env,
+            "importer",
+            groups="sales_team.group_sale_manager,stock.group_stock_user,"
+            "account.group_account_invoice,base_data_import.group_data_import_log",
+            company_id=other_company.id,
+            company_ids=[(6, 0, (company | other_company).ids)],
+        )
+        self._import(
+            "test_single_items_day2.csv",
+            env=self.env(
+                user=user,
+                context={"allowed_company_ids": (company | other_company).ids},
+            ),
+            asynchronous=True,
+        )
+        job = self.env["queue.job"].search([("model_name", "=", "import.sale")])
+        Job.load(self.env, job.uuid).perform()
+        order = self.env["sale.order"].search([("import_route_id", "=", self.route.id)])
+        self.assertEqual(order.company_id, company)
+        self.assertEqual(order.warehouse_id, self.warehouse)
