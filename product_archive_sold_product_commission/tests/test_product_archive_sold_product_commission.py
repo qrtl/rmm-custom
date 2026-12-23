@@ -41,27 +41,12 @@ class TestProductArchiveSoldProductCommission(TransactionCase):
         invoice.action_post()
         return invoice
 
-    def test_only_unsettled_commission_of_posted_invoice_blocks(self):
-        """A settled commission or a cancelled invoice leaves the product free."""
-        products = self.env["product.product"].create(
-            [
-                {"name": "Commissioned"},
-                {"name": "Settled"},
-                {"name": "Cancelled"},
-                {"name": "Free"},
-            ]
-        )
-        self._post_commissioned_invoice(products[0])
-        agent_line = self._post_commissioned_invoice(
-            products[1]
-        ).invoice_line_ids.agent_ids
-        cancelled = self._post_commissioned_invoice(products[2])
-        cancelled.button_draft()
-        cancelled.button_cancel()
+    def _settle(self, invoice):
+        agent_line = invoice.invoice_line_ids.agent_ids
         # Commission amounts are computed before settling, as in real use.
         self.env["base"].flush()
         today = fields.Date.today()
-        self.env["commission.settlement"].create(
+        return self.env["commission.settlement"].create(
             {
                 "agent_id": self.agent.id,
                 "date_from": today,
@@ -78,6 +63,37 @@ class TestProductArchiveSoldProductCommission(TransactionCase):
                 ],
             }
         )
-        self.assertTrue(agent_line.settled)
+
+    def test_commission_keeps_product_until_seller_bill_is_posted(self):
+        """Only a posted seller bill, or a cancelled invoice, frees the product."""
+        products = self.env["product.product"].create(
+            [
+                {"name": "Unsettled"},
+                {"name": "Settled"},
+                {"name": "Draft bill"},
+                {"name": "Posted bill"},
+                {"name": "Cancelled"},
+                {"name": "Free"},
+            ]
+        )
+        journal = self.env["account.journal"].search(
+            [("type", "=", "purchase"), ("company_id", "=", self.env.company.id)],
+            limit=1,
+        )
+        fee = self.env["product.product"].create(
+            {"name": "Commission", "type": "service"}
+        )
+        self._post_commissioned_invoice(products[0])
+        self._settle(self._post_commissioned_invoice(products[1]))
+        today = fields.Date.today()
+        self._settle(self._post_commissioned_invoice(products[2])).make_invoices(
+            journal, fee, today
+        )
+        self._settle(self._post_commissioned_invoice(products[3])).make_invoices(
+            journal, fee, today
+        ).action_post()
+        cancelled = self._post_commissioned_invoice(products[4])
+        cancelled.button_draft()
+        cancelled.button_cancel()
         blocked = products._get_archive_blocked_product_ids()
-        self.assertEqual(blocked & set(products.ids), {products[0].id})
+        self.assertEqual(blocked & set(products.ids), set(products[:3].ids))

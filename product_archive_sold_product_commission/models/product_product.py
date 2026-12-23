@@ -10,9 +10,22 @@ class ProductProduct(models.Model):
     @api.model
     def _get_archive_blocking_domains(self):
         domains = super()._get_archive_blocking_domains()
+        # Kept until the seller's settlement is invoiced and that bill is posted.
         domains["account.invoice.line.agent"] = [
-            ("settled", "=", False),
             ("invoice_id.state", "=", "posted"),
+            "|",
+            "|",
+            ("settled", "=", False),
+            (
+                "settlement_line_ids.settlement_id.state",
+                "in",
+                ("settled", "except_invoice"),
+            ),
+            (
+                "settlement_line_ids.settlement_id.invoice_line_ids.parent_state",
+                "=",
+                "draft",
+            ),
         ]
         return domains
 
