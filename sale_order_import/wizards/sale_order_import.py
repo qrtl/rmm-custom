@@ -87,6 +87,10 @@ class ImportSale(models.TransientModel):
     process_payment = fields.Boolean("Process Payments")
 
     @api.model
+    def _job_prepare_context_before_enqueue_keys(self):
+        return ("allowed_company_ids",)
+
+    @api.model
     def _get_order_value_dict(
         self,
         error_vals,
@@ -440,6 +444,7 @@ class ImportSale(models.TransientModel):
 
     def import_sale_data(self):
         self.ensure_one()
+        self = self.with_context(allowed_company_ids=self.env.company.ids)
         ctx = self._context.copy()
         model = self.env["ir.model"].sudo().search([("model", "=", "sale.order")])
 

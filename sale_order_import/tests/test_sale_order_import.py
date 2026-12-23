@@ -7,6 +7,8 @@ from odoo.tests import common
 from odoo.tools.misc import file_open
 from odoo.tools.safe_eval import safe_eval
 
+from odoo.addons.queue_job.job import Job
+
 
 class TestSaleOrderImport(common.TransactionCase):
     """
@@ -231,3 +233,55 @@ class TestSaleOrderImport(common.TransactionCase):
         self.assertEqual(
             len(data_import_log_id.error_ids), 2, "Check number of records for log line"
         )
+
+    def test_import_stays_in_current_company(self):
+        """Lookups and the queued orders use the current company, not the other
+        selected company or the user's default one."""
+        company = self.env.company
+        other_company = self.env["res.company"].create({"name": "Other Company"})
+        self.env["stock.warehouse"].search(
+            [("company_id", "=", other_company.id)]
+        ).name = self.warehouse.name
+        user = common.new_test_user(
+            self.env,
+            "importer",
+            groups="sales_team.group_sale_manager,stock.group_stock_user,"
+            "account.group_account_invoice,base_data_import.group_data_import_log",
+            company_id=other_company.id,
+            company_ids=[(6, 0, (company | other_company).ids)],
+        )
+        file_path = os.path.join(
+            "sale_order_import", "tests", "test_regular_sale_order.csv"
+        )
+        with file_open(file_path, "rb") as csv_file:
+            data = csv_file.read()
+        res = (
+            self.env(
+                user=user,
+                context={"allowed_company_ids": (company | other_company).ids},
+            )["import.sale"]
+            .create(
+                {
+                    "picking_policy": "direct",
+                    "customer_invoice_journal_id": self.env["account.journal"]
+                    .search(
+                        [("company_id", "=", company.id), ("type", "=", "sale")],
+                        limit=1,
+                    )
+                    .id,
+                    "input_file": base64.encodebytes(data),
+                    "datas_fname": file_path,
+                }
+            )
+            .import_sale_data()
+        )
+        for job in self.env["queue.job"].search([("model_name", "=", "import.sale")]):
+            Job.load(self.env, job.uuid).perform()
+        orders = (
+            self.env["data.import.log"]
+            .browse(safe_eval(res["domain"])[0][2])
+            .sale_order_ids
+        )
+        self.assertEqual(len(orders), 2)
+        self.assertEqual(orders.company_id, company)
+        self.assertEqual(orders.warehouse_id, self.warehouse)
