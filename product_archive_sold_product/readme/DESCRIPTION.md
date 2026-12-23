@@ -8,6 +8,7 @@ template's variants:
 - a stock move that is neither done nor cancelled, including a return in progress
 - an active reordering rule with a minimum or maximum quantity
 - a purchase or sales order line that is not confirmed yet
+- a confirmed sales order line that is still to invoice
 - a draft journal item
 
 Other modules add their own conditions, such as
