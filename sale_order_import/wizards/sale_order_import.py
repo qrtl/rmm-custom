@@ -643,7 +643,7 @@ class ImportSale(models.TransientModel):
                         "input_file": ir_attachment.id,
                         "import_user_id": self.env.user.id,
                         "import_date": datetime.now(),
-                        "state": "done",
+                        "state": "imported" if self.asynchronous else "done",
                         "model_id": model.id,
                     }
                 )
@@ -677,8 +677,6 @@ class ImportSale(models.TransientModel):
                 self.env.uid,
             )
             if self.asynchronous:
-                # Queued orders report in their jobs, not in this log.
-                log.state = "imported"
                 self.with_delay()._process_order(*args)
                 continue
             # Each order is processed entirely, or not at all.
@@ -687,7 +685,7 @@ class ImportSale(models.TransientModel):
                     self._process_order(*args)
             except Exception as exc:
                 self.env.clear()
-                log.state = "failed"
+                log.sudo().state = "failed"
                 self._log_order_error(log, item, str(exc))
 
     def _log_order_error(self, log, item, message):
