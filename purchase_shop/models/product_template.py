@@ -71,13 +71,21 @@ class ProductTemplate(models.Model):
         for template in self:
             orders = orders_by_template[template.id]
             for fname, order_fname in PURCHASE_INFO_FIELDS.items():
-                values = orders.mapped(order_fname)
+                # Old orders may carry a shop or employee of another company.
+                values = orders.mapped(order_fname).filtered(
+                    lambda value: value.company_id == self.env.company
+                )
                 # Several orders that disagree identify no one.
                 template[fname] = values if len(values) == 1 else False
 
+    def _get_own_company_value_domain(self, order_fname):
+        return [("order_id.%s.company_id" % order_fname, "=", self.env.company.id)]
+
     def _get_purchase_info_template_ids(self, fname, operator, value):
+        order_fname = PURCHASE_INFO_FIELDS[fname]
         lines = self._get_purchase_info_lines(
-            [("order_id." + PURCHASE_INFO_FIELDS[fname], operator, value)]
+            [("order_id." + order_fname, operator, value)]
+            + self._get_own_company_value_domain(order_fname)
         )
         return set(lines.product_id.product_tmpl_id.ids)
 
@@ -85,7 +93,7 @@ class ProductTemplate(models.Model):
         """Return the ids of the templates that show a value for the field."""
         order_fname = PURCHASE_INFO_FIELDS[fname]
         lines = self._get_purchase_info_lines(
-            [("order_id." + order_fname, "!=", False)]
+            self._get_own_company_value_domain(order_fname)
         )
         values = defaultdict(set)
         for line in lines:

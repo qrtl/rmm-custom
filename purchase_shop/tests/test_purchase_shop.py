@@ -63,6 +63,19 @@ class TestPurchaseShop(TransactionCase):
         self.assertFalse(self.template.shop_id)
         self.assertEqual(self.template.purchased_by_id, self.buyer)
 
+    def test_other_company_employee_on_old_order_not_shown(self):
+        self._create_order(self.shop)
+        # Old data: the buyer has since become another company's employee.
+        self.buyer.company_id = self.other_company
+        self.template.invalidate_cache()
+        self.assertFalse(self.template.purchased_by_id)
+        self.assertEqual(self.template.shop_id, self.shop)
+        Template = self.env["product.template"]
+        self.assertNotIn(
+            self.template, Template.search([("purchased_by_id", "=", self.buyer.id)])
+        )
+        self.assertIn(self.template, Template.search([("purchased_by_id", "=", False)]))
+
     def test_empty_and_negative_search_match_shown_value(self):
         """Products without orders, or with disagreeing orders, show empty."""
         without_order = self.env["product.template"].create({"name": "No order"})
