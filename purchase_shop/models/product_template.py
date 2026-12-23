@@ -72,8 +72,9 @@ class ProductTemplate(models.Model):
             orders = orders_by_template[template.id]
             for fname, order_fname in PURCHASE_INFO_FIELDS.items():
                 # Old orders may carry a shop or employee of another company.
+                # sudo: purchase users without HR rights may not read employees.
                 values = orders.mapped(order_fname).filtered(
-                    lambda value: value.company_id == self.env.company
+                    lambda value: value.sudo().company_id == self.env.company
                 )
                 # Several orders that disagree identify no one.
                 template[fname] = values if len(values) == 1 else False
