@@ -7,6 +7,7 @@ from odoo.exceptions import UserError
 
 class QuantSaleOrderWizard(models.TransientModel):
     _name = "quant.sale.order.wizard"
+    _description = "Quant Sale Order Wizard"
 
     partner_id = fields.Many2one("res.partner", string="Customer", required=True)
     team_id = fields.Many2one("crm.team", string="Sales Channel", required=True)

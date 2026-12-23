@@ -90,6 +90,11 @@ msgid "Please select quants that are in the same Location."
 msgstr "同じロケーション内の保管ロットを選択してください。"
 
 #. module: stock_quant_sale_order
+#: model:ir.model,name:stock_quant_sale_order.model_quant_sale_order_wizard
+msgid "Quant Sale Order Wizard"
+msgstr "保管ロット販売オーダウィザード"
+
+#. module: stock_quant_sale_order
 #: model:ir.model.fields,field_description:stock_quant_sale_order.field_quant_sale_order_wizard__team_id
 msgid "Sales Channel"
 msgstr "販売チャネル"
@@ -126,8 +131,3 @@ msgstr "他の会社の保管ロットから販売オーダを作成すること
 #: model_terms:ir.ui.view,arch_db:stock_quant_sale_order.quant_sale_order_wizard_form
 msgid "or"
 msgstr "または"
-
-#. module: stock_quant_sale_order
-#: model:ir.model,name:stock_quant_sale_order.model_quant_sale_order_wizard
-msgid "quant.sale.order.wizard"
-msgstr ""
