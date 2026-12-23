@@ -115,3 +115,7 @@ class TestPurchaseShop(TransactionCase):
         user.groups_id |= self.env.ref("purchase.group_purchase_user")
         template.invalidate_cache()
         self.assertEqual(template.shop_id, self.shop)
+        self.assertEqual(
+            template.search([("shop_id", "=", self.shop.id), ("id", "=", template.id)]),
+            template,
+        )

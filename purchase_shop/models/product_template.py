@@ -7,8 +7,6 @@ from odoo import _, api, fields, models
 from odoo.exceptions import AccessError
 from odoo.osv import expression
 
-PURCHASE_INFO_GROUP = "purchase.group_purchase_user"
-
 # Product field: purchase order field it is taken from.
 PURCHASE_INFO_FIELDS = {
     "shop_id": "shop_id",
@@ -25,19 +23,19 @@ class ProductTemplate(models.Model):
         string="Shop Purchased",
         compute="_compute_purchase_info",
         search="_search_shop_id",
-        groups=PURCHASE_INFO_GROUP,
+        groups="purchase.group_purchase_user",
     )
     evaluated_by_id = fields.Many2one(
         "hr.employee",
         compute="_compute_purchase_info",
         search="_search_evaluated_by_id",
-        groups=PURCHASE_INFO_GROUP,
+        groups="purchase.group_purchase_user",
     )
     purchased_by_id = fields.Many2one(
         "hr.employee",
         compute="_compute_purchase_info",
         search="_search_purchased_by_id",
-        groups=PURCHASE_INFO_GROUP,
+        groups="purchase.group_purchase_user",
     )
 
     @api.model
@@ -56,7 +54,7 @@ class ProductTemplate(models.Model):
         )
 
     def _can_read_purchase_info(self):
-        return self.env.su or self.user_has_groups(PURCHASE_INFO_GROUP)
+        return self.env.su or self.user_has_groups("purchase.group_purchase_user")
 
     @api.depends_context("company", "uid")
     def _compute_purchase_info(self):
