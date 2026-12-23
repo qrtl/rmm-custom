@@ -3,7 +3,6 @@
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
-from odoo.tools import float_compare, float_is_zero
 
 
 class QuantSaleOrderWizard(models.TransientModel):
@@ -58,13 +57,7 @@ class QuantSaleOrderWizard(models.TransientModel):
                 )
             )
         unavailable = quant_ids.filtered(
-            lambda q: float_compare(
-                q.quantity, 0, precision_rounding=q.product_uom_id.rounding
-            )
-            <= 0
-            or not float_is_zero(
-                q.reserved_quantity, precision_rounding=q.product_uom_id.rounding
-            )
+            lambda q: q.quantity <= 0 or q.reserved_quantity
         )
         if unavailable:
             raise UserError(
