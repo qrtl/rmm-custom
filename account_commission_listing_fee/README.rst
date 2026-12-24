@@ -32,8 +32,7 @@ a settlement according to the commission configuration.
 The fee is charged for the seller's products, sold or not, archived or
 not, listed in the events of the settlement. Those are the events of the
 settled products that belong to the settlement's company, or to no
-company. When the sale order line records the event the product was sold
-in (sale_order_line_source_event), only that event is kept. Other
+company; a product listed in several of them brings all of them. Other
 modules can narrow them down further by extending
 ``_get_listing_fee_events()`` of the settlement line. A product is
 charged by one settlement only; cancelling the settlement frees its
