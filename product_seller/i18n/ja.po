@@ -38,19 +38,9 @@ msgid "Is Seller Partner"
 msgstr "出品者フラグ"
 
 #. module: product_seller
-#: code:addons/product_seller/models/seller_info_guard_mixin.py:0
+#: code:addons/product_seller/models/res_partner.py:0
 msgid "Only seller information editors can change it."
 msgstr "出品者情報を変更できるのは、出品者情報の編集者だけです。"
-
-#. module: product_seller
-#: code:addons/product_seller/models/seller_info_guard_mixin.py:0
-msgid "Only seller information viewers can access it."
-msgstr "出品者情報を参照できるのは、出品者情報の閲覧者だけです。"
-
-#. module: product_seller
-#: model:ir.model,name:product_seller.model_product_product
-msgid "Product"
-msgstr "プロダクト"
 
 #. module: product_seller
 #: model:ir.model,name:product_seller.model_product_template
@@ -73,16 +63,6 @@ msgstr "出品者"
 #: model:ir.module.category,name:product_seller.module_category_seller_information
 msgid "Seller Information"
 msgstr "出品者情報"
-
-#. module: product_seller
-#: model:ir.model,name:product_seller.model_seller_info_guard_mixin
-msgid "Seller Information Guard"
-msgstr "出品者情報の保護"
-
-#. module: product_seller
-#: model:ir.model,name:product_seller.model_res_users
-msgid "Users"
-msgstr "ユーザー"
 
 #. module: product_seller
 #: model:res.groups,name:product_seller.group_seller_viewer

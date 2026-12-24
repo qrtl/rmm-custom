@@ -21,8 +21,16 @@ class TestProductSeller(TransactionCase):
             {"name": "Product A", "type": "product", "seller_id": cls.seller.id}
         )
         cls.product = cls.template.product_variant_id
-        stock_groups = "stock.group_stock_user,base.group_allow_export"
-        cls.plain_user = new_test_user(cls.env, "plain", groups=stock_groups)
+        cls.quant = cls.env["stock.quant"].create(
+            {
+                "product_id": cls.product.id,
+                "location_id": cls.env.ref("stock.stock_location_stock").id,
+                "quantity": 1,
+            }
+        )
+        cls.plain_user = new_test_user(
+            cls.env, "plain", groups="stock.group_stock_user,base.group_allow_export"
+        )
         cls.viewer = new_test_user(
             cls.env,
             "viewer",
@@ -33,66 +41,22 @@ class TestProductSeller(TransactionCase):
             "editor",
             groups="stock.group_stock_manager,product_seller.group_seller_editor",
         )
-        cls.own_user = cls.env["res.users"].create(
-            {
-                "login": "seller_a",
-                "partner_id": cls.seller.id,
-                "groups_id": [(6, 0, cls.env.ref("stock.group_stock_user").ids)],
-            }
-        )
 
     def test_non_viewer_cannot_get_seller(self):
-        template_model = self.env["product.template"].with_user(self.plain_user)
-        product_model = self.env["product.product"].with_user(self.plain_user)
+        self.env["base"].flush()
+        self.env["base"].invalidate_cache()
         attempts = [
             lambda: self.template.with_user(self.plain_user).read(["seller_id"]),
-            lambda: template_model.search([("seller_id", "=", self.seller.id)]),
-            lambda: template_model.search([("seller_id.name", "ilike", "Seller")]),
-            lambda: template_model.search([], order="seller_id"),
-            lambda: template_model.read_group([], ["seller_id"], ["seller_id"]),
+            lambda: self.product.with_user(self.plain_user).read(["seller_id"]),
+            lambda: self.quant.with_user(self.plain_user).read(["seller_id"]),
+            lambda: self.seller.with_user(self.plain_user).read(["is_seller_partner"]),
             lambda: self.template.with_user(self.plain_user).export_data(
                 ["seller_id/name"]
             ),
-            lambda: product_model.search([("seller_id", "=", self.seller.id)]),
-            lambda: self.env["stock.quant"]
-            .with_user(self.plain_user)
-            .read_group([], ["seller_id"], ["seller_id"]),
-            lambda: self.env["res.partner"]
-            .with_user(self.plain_user)
-            .search([("is_seller_partner", "=", True)]),
-            lambda: self.env["res.users"]
-            .with_user(self.plain_user)
-            .search([("is_seller_partner", "=", True)]),
         ]
         for attempt in attempts:
             with self.assertRaises(AccessError):
                 attempt()
-        # Whether a seller is set tells nothing about who it is.
-        self.assertIn(self.product, product_model.search([("seller_id", "!=", False)]))
-
-    def test_seller_finds_own_products_only(self):
-        """A seller's own list filters on itself without the viewer group."""
-        template_model = self.env["product.template"].with_user(self.own_user)
-        product_model = self.env["product.product"].with_user(self.own_user)
-        self.assertEqual(
-            template_model.search([("seller_id", "=", self.seller.id)]), self.template
-        )
-        for value in (self.own_user.id, [self.own_user.id], (self.own_user.id,)):
-            self.assertEqual(
-                product_model.search([("seller_id.user_ids", "in", value)]),
-                self.product,
-            )
-        # A search through a related seller field passes the partners as a subquery.
-        own_partners = (
-            self.env["res.partner"]
-            .with_user(self.own_user)
-            ._search([("user_ids", "in", self.own_user.id)])
-        )
-        self.assertEqual(
-            template_model.search([("seller_id", "in", own_partners)]), self.template
-        )
-        with self.assertRaises(AccessError):
-            template_model.search([("seller_id", "=", self.other_seller.id)])
 
     def test_only_editor_changes_seller(self):
         self.assertEqual(
