@@ -74,12 +74,6 @@ class CommissionSettlement(models.Model):
                 owned = settlement._claim_listing_fee_products(products)
             settlement.number_of_items = len(owned)
 
-    def _recompute_listing_fee_items(self):
-        """Recompute the events and charged products of the settled settlements."""
-        settled = self.filtered(lambda settlement: settlement.state == "settled")
-        settled._compute_event_ids()
-        settled._compute_number_of_items()
-
     def _prepare_listing_fee_product(self):
         return {
             "product_id": self.agent_id.listing_fee_product_id.id,
