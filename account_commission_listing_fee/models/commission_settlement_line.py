@@ -15,11 +15,3 @@ class SettlementLine(models.Model):
     case_number = fields.Char(
         related="product_id.case_number",
     )
-
-    def _get_listing_fee_events(self):
-        """Return the events of the line's product that its settlement covers."""
-        self.ensure_one()
-        company = self.settlement_id.company_id
-        return self.product_id.event_ids.filtered(
-            lambda event: not event.company_id or event.company_id == company
-        )

@@ -15,10 +15,10 @@ class CommissionSettlement(models.Model):
     @api.depends("line_ids", "company_id")
     def _compute_event_ids(self):
         for settlement in self:
-            events = settlement.env["event.event"]
-            for line in settlement.line_ids:
-                events |= line._get_listing_fee_events()
-            settlement.event_ids = events
+            events = settlement.line_ids.product_id.event_ids
+            settlement.event_ids = events.filtered_domain(
+                [("company_id", "in", [False, settlement.company_id.id])]
+            )
 
     def _get_listing_fee_products(self):
         """Return the seller's products in its events that no other settlement has."""
