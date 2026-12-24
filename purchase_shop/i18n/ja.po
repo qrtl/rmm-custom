@@ -37,12 +37,6 @@ msgid "Journal Entry"
 msgstr "仕訳"
 
 #. module: purchase_shop
-#: code:addons/purchase_shop/models/product_template.py:0
-#, python-format
-msgid "Only purchase users can search by the purchase information."
-msgstr "買取情報で検索できるのは、購買のユーザーだけです。"
-
-#. module: purchase_shop
 #: model:ir.model,name:purchase_shop.model_product_template
 msgid "Product Template"
 msgstr "プロダクトテンプレート"

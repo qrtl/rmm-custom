@@ -2,7 +2,7 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl).
 
 from odoo import Command
-from odoo.exceptions import AccessError, ValidationError
+from odoo.exceptions import UserError, ValidationError
 from odoo.tests import Form
 from odoo.tests.common import TransactionCase
 
@@ -17,7 +17,10 @@ class TestPurchaseShop(TransactionCase):
         cls.shop = cls._create_shop("Shop A", "SHA", cls.company)
         cls.other_shop = cls._create_shop("Shop B", "SHB", cls.company)
         cls.other_company_shop = cls._create_shop("Shop C", "SHC", cls.other_company)
+        cls.third_company = cls.env["res.company"].create({"name": "Third Company"})
+        cls.third_company_shop = cls._create_shop("Shop D", "SHD", cls.third_company)
         cls.buyer = cls.env["hr.employee"].create({"name": "Buyer"})
+        cls.evaluator = cls.env["hr.employee"].create({"name": "Evaluator"})
         cls.vendor = cls.env["res.partner"].create({"name": "Vendor"})
         cls.product = cls.env["product.product"].create(
             {"name": "Item", "type": "product"}
@@ -42,59 +45,120 @@ class TestPurchaseShop(TransactionCase):
             order.button_confirm()
         return order
 
-    def test_product_shows_own_company_confirmed_purchase(self):
-        self._create_order(self.other_company_shop)
-        self._create_order(self.other_shop, confirm=False)
-        order = self._create_order(self.shop)
-        self.assertEqual(order.picking_type_id.warehouse_id, self.shop)
-        self.assertEqual(self.template.shop_id, self.shop)
-        self.assertEqual(self.template.purchased_by_id, self.buyer)
-        self.assertEqual(
-            self.template.with_company(self.other_company).shop_id,
-            self.other_company_shop,
-        )
-        self.assertIn(
-            self.template,
-            self.env["product.template"].search([("shop_id", "=", self.shop.id)]),
-        )
-        # A second confirmed purchase from another shop leaves the shop unknown.
-        self._create_order(self.other_shop)
-        self.template.invalidate_cache()
-        self.assertFalse(self.template.shop_id)
-        self.assertEqual(self.template.purchased_by_id, self.buyer)
-
-    def test_other_company_employee_on_old_order_not_shown(self):
-        self._create_order(self.shop)
-        # Old data: the buyer has since become another company's employee.
-        self.buyer.company_id = self.other_company
-        self.template.invalidate_cache()
-        self.assertFalse(self.template.purchased_by_id)
-        self.assertEqual(self.template.shop_id, self.shop)
-        Template = self.env["product.template"]
-        self.assertNotIn(
-            self.template, Template.search([("purchased_by_id", "=", self.buyer.id)])
-        )
-        self.assertIn(self.template, Template.search([("purchased_by_id", "=", False)]))
-
-    def test_empty_and_negative_search_match_shown_value(self):
-        """Products without orders, or with disagreeing orders, show empty."""
-        without_order = self.env["product.template"].create({"name": "No order"})
-        templates = self.template | without_order
-
-        def search(operator, value):
-            return self.env["product.template"].search(
-                [("shop_id", operator, value), ("id", "in", templates.ids)]
+    def test_values_kept_per_current_company(self):
+        """Each company reads and edits its own values, also with two selected."""
+        values = {
+            self.company: (self.shop, self.buyer),
+            self.other_company: (self.other_company_shop, self.evaluator),
+            self.third_company: (self.third_company_shop, self.buyer),
+        }
+        for company, (shop, employee) in values.items():
+            self.template.with_company(company).write(
+                {"shop_id": shop.id, "purchased_by_id": employee.id}
             )
+        for company, (shop, employee) in values.items():
+            template = self.template.with_company(company)
+            self.assertEqual(template.shop_id, shop)
+            self.assertEqual(template.purchased_by_id, employee)
+        both = self.template.with_context(
+            allowed_company_ids=[self.other_company.id, self.company.id]
+        )
+        self.assertEqual(both.shop_id, self.other_company_shop)
+        self.assertEqual(
+            both.search([("shop_id", "=", self.shop.id), ("id", "=", both.id)]),
+            self.env["product.template"],
+        )
+        self.assertEqual(both.export_data(["shop_id"])["datas"], [["Shop C"]])
 
-        self._create_order(self.shop)
-        self.assertEqual(search("=", False), without_order)
-        self.assertEqual(search("!=", False), self.template)
-        self.assertEqual(search("!=", self.shop.id), without_order)
-        self.assertEqual(search("not in", self.other_shop.ids), templates)
-        self._create_order(self.other_shop)
-        self.assertEqual(search("=", False), templates)
-        self.assertFalse(search("!=", False))
-        self.assertEqual(search("!=", self.shop.id), templates)
+    def test_only_current_company_shop_selectable(self):
+        domain = self.env["product.template"].fields_get(["shop_id"])["shop_id"][
+            "domain"
+        ]
+        self.assertIn("allowed_company_ids[0]", domain)
+        with self.assertRaises(UserError):
+            self.template.shop_id = self.other_company_shop
+
+    def test_purchase_order_updates_its_company_values(self):
+        """As before, a change of the order lines, shop or buyer updates products."""
+        self.template.shop_id = self.shop
+        order = self._create_order(self.other_company_shop, confirm=False)
+        self.assertFalse(self.template.with_company(self.other_company).shop_id)
+        order.employee_id = self.evaluator
+        order.write({"shop_id": self.other_company_shop.id})
+        other = self.template.with_company(self.other_company)
+        self.assertEqual(other.shop_id, self.other_company_shop)
+        self.assertEqual(other.purchased_by_id, self.buyer)
+        self.assertEqual(other.evaluated_by_id, self.evaluator)
+        self.assertEqual(self.template.shop_id, self.shop)
+        self.assertFalse(self.template.purchased_by_id)
+
+    def _create_sorted_templates(self):
+        self.shop.sequence = 2
+        self.other_shop.sequence = 1
+        templates = self.env["product.template"]
+        for shop in (self.shop, self.other_shop, False, self.shop):
+            templates |= self.env["product.template"].create(
+                {"name": "Item %s" % len(templates), "shop_id": shop and shop.id}
+            )
+        # Another company's value must not sort or group this company's products.
+        templates[2].with_company(self.other_company).shop_id = self.other_company_shop
+        return templates
+
+    def test_sort_by_current_company_value(self):
+        """Products sort as by a stored shop, empty values last ascending."""
+        templates = self._create_sorted_templates()
+        Template = self.env["product.template"]
+        self.assertTrue(Template.fields_get(["shop_id"])["shop_id"]["sortable"])
+        domain = [("id", "in", templates.ids)]
+        expected = templates[1] | templates[0] | templates[3] | templates[2]
+        self.assertEqual(Template.search(domain, order="shop_id, id").ids, expected.ids)
+        self.assertEqual(
+            Template.search(domain, order="shop_id desc, id desc").ids,
+            list(reversed(expected.ids)),
+        )
+
+    def test_group_by_current_company_value(self):
+        templates = self._create_sorted_templates()
+        Template = self.env["product.template"]
+        domain = [("id", "in", templates.ids)]
+        groups = Template.read_group(domain, ["shop_id"], ["shop_id"])
+        self.assertEqual(
+            [(g["shop_id"] and g["shop_id"][0], g["shop_id_count"]) for g in groups],
+            [(self.other_shop.id, 1), (self.shop.id, 2), (False, 1)],
+        )
+        self.assertEqual(groups[1]["shop_id"][1], "Shop A")
+        for group, expected in zip(
+            groups, (templates[1], templates[0] | templates[3], templates[2])
+        ):
+            self.assertEqual(Template.search(group["__domain"]), expected)
+        groups = Template.read_group(
+            domain, ["shop_id"], ["shop_id"], orderby="shop_id desc", limit=2
+        )
+        self.assertEqual([g["shop_id"] for g in groups][0], False)
+        self.assertEqual(len(groups), 2)
+        groups = Template.read_group(
+            domain, ["list_price"], ["categ_id", "shop_id"], lazy=False
+        )
+        self.assertEqual(
+            [(g["shop_id"] and g["shop_id"][0], g["__count"]) for g in groups],
+            [(self.other_shop.id, 1), (self.shop.id, 2), (False, 1)],
+        )
+        self.assertEqual(
+            Template.search(groups[1]["__domain"]), templates[0] | templates[3]
+        )
+
+    def test_other_fields_unchanged(self):
+        """Sorting and grouping without these fields keep the core behaviour."""
+        templates = self._create_sorted_templates()
+        Template = self.env["product.template"]
+        domain = [("id", "in", templates.ids)]
+        self.assertEqual(
+            Template.search(domain, order="name desc").ids,
+            list(reversed(templates.ids)),
+        )
+        groups = Template.read_group(domain, ["list_price"], ["categ_id"])
+        self.assertEqual(groups[0]["categ_id_count"], 4)
+        self.assertEqual(Template.search(groups[0]["__domain"]), templates)
 
     def test_order_must_be_received_in_its_shop(self):
         order = self._create_order(self.shop, confirm=False)
@@ -104,9 +168,8 @@ class TestPurchaseShop(TransactionCase):
         with self.assertRaises(ValidationError):
             order.shop_id = self.other_company_shop
 
-    def test_purchase_info_limited_to_purchase_users(self):
-        """Field groups alone neither empty an exported value nor stop a search."""
-        self._create_order(self.shop)
+    def test_values_visible_to_all_employees(self):
+        self.template.shop_id = self.shop
         user = self.env["res.users"].create(
             {
                 "name": "Employee",
@@ -122,12 +185,8 @@ class TestPurchaseShop(TransactionCase):
             }
         )
         template = self.template.with_user(user)
-        self.assertEqual(template.export_data(["shop_id"])["datas"], [[""]])
-        with self.assertRaises(AccessError):
-            template.search([("shop_id", "=", self.shop.id)])
-        user.groups_id |= self.env.ref("purchase.group_purchase_user")
-        template.invalidate_cache()
         self.assertEqual(template.shop_id, self.shop)
+        self.assertEqual(template.export_data(["shop_id"])["datas"], [["Shop A"]])
         self.assertEqual(
             template.search([("shop_id", "=", self.shop.id), ("id", "=", template.id)]),
             template,

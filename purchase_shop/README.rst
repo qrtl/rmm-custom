@@ -31,11 +31,13 @@ goods to purchase orders.
 
 - The incoming operation type follows the shop. A shop of another
   company, or an operation type of another warehouse, is refused.
-- Products show the shop, the buyer and the evaluator of the confirmed
-  purchase orders of the current company. A value is left empty when
-  there is no such order, or when the orders disagree. A shop or an
-  employee of another company, as on old orders, is not shown. Only
-  purchase users see these values or can search by them.
+- Products keep the shop, the buyer and the evaluator per company, and
+  show those of the current company only. Products can be sorted and
+  grouped by them, and only a shop of the current company can be
+  selected.
+- When the lines, the shop or the buyer of a purchase order change, the
+  order writes its shop, buyer and receiver to its products, as the
+  values of its own company.
 
 **Table of contents**
 
