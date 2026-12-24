@@ -58,22 +58,31 @@ class TestProductSeller(TransactionCase):
             with self.assertRaises(AccessError):
                 attempt()
 
-    def test_only_editor_form_edits_seller(self):
-        for model, view, fname in (
+    def test_only_editor_views_edit_seller(self):
+        for model, view, view_type, fname in (
             (
                 "product.template",
                 "product.product_template_only_form_view",
+                "form",
                 "seller_id",
             ),
-            ("res.partner", "base.view_partner_form", "is_seller_partner"),
+            (
+                "product.template",
+                "product.product_template_tree_view",
+                "tree",
+                "seller_id",
+            ),
+            ("res.partner", "base.view_partner_form", "form", "is_seller_partner"),
         ):
             for user, readonly in ((self.viewer, True), (self.editor, False)):
                 arch = (
                     self.env[model]
                     .with_user(user)
-                    .fields_view_get(view_id=self.env.ref(view).id, view_type="form")
+                    .fields_view_get(view_id=self.env.ref(view).id, view_type=view_type)
                 )["arch"]
                 node = etree.fromstring(arch).xpath("//field[@name='%s']" % fname)[0]
                 self.assertEqual(
-                    json.loads(node.get("modifiers")).get("readonly", False), readonly
+                    json.loads(node.get("modifiers")).get("readonly", False),
+                    readonly,
+                    (view, user.login),
                 )
