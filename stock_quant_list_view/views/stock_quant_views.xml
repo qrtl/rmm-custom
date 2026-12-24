@@ -55,7 +55,6 @@
                     name="seller_id"
                     string="Seller"
                     context="{'group_by':'seller_id'}"
-                    groups="product_seller.group_seller_viewer"
                 />
                 <filter
                     name="yahoo_product_state_id"

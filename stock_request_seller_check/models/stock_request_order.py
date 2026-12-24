@@ -10,6 +10,6 @@ class StockRequestOrder(models.Model):
 
     @api.model
     def _create_from_product_multiselect(self, products):
-        if products.sudo().filtered(lambda x: not x.seller_id):
+        if products.filtered(lambda x: not x.seller_id):
             raise UserError(_("Only seller products can be selected."))
         return super()._create_from_product_multiselect(products)
