@@ -21,6 +21,11 @@ msgid "Contact"
 msgstr "連絡先"
 
 #. module: product_seller
+#: model:res.groups,name:product_seller.group_seller_editor
+msgid "Editor"
+msgstr "編集者"
+
+#. module: product_seller
 #: model:ir.model.fields,help:product_seller.field_res_partner__is_seller_partner
 #: model:ir.model.fields,help:product_seller.field_res_users__is_seller_partner
 msgid "If selected, the partner can be set as a seller in products."
@@ -48,3 +53,13 @@ msgstr "保管ロット"
 #: model:ir.model.fields,field_description:product_seller.field_stock_quant__seller_id
 msgid "Seller"
 msgstr "出品者"
+
+#. module: product_seller
+#: model:ir.module.category,name:product_seller.module_category_seller_information
+msgid "Seller Information"
+msgstr "出品者情報"
+
+#. module: product_seller
+#: model:res.groups,name:product_seller.group_seller_viewer
+msgid "Viewer"
+msgstr "閲覧者"

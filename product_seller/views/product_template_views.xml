@@ -10,9 +10,21 @@
                 position="before"
             >
                 <group>
-                    <field name="seller_id" />
+                    <field name="seller_id" readonly="1" />
                 </group>
             </xpath>
+        </field>
+    </record>
+
+    <record id="product_template_form_view_seller_editor" model="ir.ui.view">
+        <field name="name">product.template.common.form.seller.editor</field>
+        <field name="model">product.template</field>
+        <field name="inherit_id" ref="product_template_form_view" />
+        <field name="groups_id" eval="[Command.link(ref('group_seller_editor'))]" />
+        <field name="arch" type="xml">
+            <field name="seller_id" position="attributes">
+                <attribute name="readonly">0</attribute>
+            </field>
         </field>
     </record>
 
@@ -22,8 +34,20 @@
         <field name="inherit_id" ref="product.product_template_tree_view" />
         <field name="arch" type="xml">
             <xpath expr="//field[@name='name']" position="after">
-                <field name="seller_id" optional="show" />
+                <field name="seller_id" optional="show" readonly="1" />
             </xpath>
+        </field>
+    </record>
+
+    <record id="product_template_tree_view_seller_editor" model="ir.ui.view">
+        <field name="name">product.template.common.tree.seller.editor</field>
+        <field name="model">product.template</field>
+        <field name="inherit_id" ref="product_template_tree_view" />
+        <field name="groups_id" eval="[Command.link(ref('group_seller_editor'))]" />
+        <field name="arch" type="xml">
+            <field name="seller_id" position="attributes">
+                <attribute name="readonly">0</attribute>
+            </field>
         </field>
     </record>
 

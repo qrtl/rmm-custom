@@ -9,8 +9,21 @@
                 <field
                     name="is_seller_partner"
                     attrs="{'invisible': [('parent_id', '!=', False)]}"
+                    readonly="1"
                 />
             </xpath>
+        </field>
+    </record>
+
+    <record id="view_partner_form_seller_editor" model="ir.ui.view">
+        <field name="name">res.partner.form.seller.editor</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="view_partner_form" />
+        <field name="groups_id" eval="[Command.link(ref('group_seller_editor'))]" />
+        <field name="arch" type="xml">
+            <field name="is_seller_partner" position="attributes">
+                <attribute name="readonly">0</attribute>
+            </field>
         </field>
     </record>
 </odoo>

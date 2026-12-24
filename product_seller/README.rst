@@ -29,11 +29,34 @@ Product Seller
 This module does the following:
 
 - Adds the seller field to product, partner and quant models.
+- Limits seller information to the users in Seller Information / Viewer:
+  only they see, read or export it. The views let only the users in
+  Seller Information / Editor change it.
 
 **Table of contents**
 
 .. contents::
    :local:
+
+Configuration
+=============
+
+Set Seller Information to Viewer or Editor on each user who needs it, in
+Settings > Users & Companies > Users.
+
+When the module is installed, or upgraded to this version, every
+internal user gets the Editor group, so that nobody loses access they
+had. Remove it from the users who should not have it.
+
+Known issues / Roadmap
+======================
+
+- On Odoo 15, the field groups do not stop a user outside Seller
+  Information / Viewer from searching, sorting or grouping by the seller
+  through the API. Odoo core refuses it from version 17.
+- Seller Information / Editor limits editing in the views only: a user
+  in Seller Information / Viewer can still change the seller through
+  import or the API.
 
 Bug Tracker
 ===========
