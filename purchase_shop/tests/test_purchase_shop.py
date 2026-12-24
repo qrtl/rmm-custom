@@ -1,8 +1,11 @@
 # Copyright 2026 Quartile (https://www.quartile.co)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl).
 
+import importlib.util
+
 from odoo import Command
 from odoo.exceptions import UserError, ValidationError
+from odoo.modules.module import get_resource_path
 from odoo.tests import Form
 from odoo.tests.common import TransactionCase
 
@@ -191,3 +194,59 @@ class TestPurchaseShop(TransactionCase):
             template.search([("shop_id", "=", self.shop.id), ("id", "=", template.id)]),
             template,
         )
+
+    def test_migration_moves_values_to_shop_company(self):
+        """Values go to the shop's company, else to each employee's company."""
+        other_employee = self.env["hr.employee"].create(
+            {"name": "Other", "company_id": self.other_company.id}
+        )
+        Template = self.env["product.template"]
+        with_shop = Template.create({"name": "With shop", "active": False})
+        without_shop = Template.create({"name": "Without shop"})
+        kept = Template.create({"name": "Kept"})
+        kept_shop = self._create_shop("Shop E", "SHE", self.third_company)
+        kept.with_company(self.third_company).shop_id = kept_shop
+        cr = self.env.cr
+        for column, comodel in (
+            ("shop_id", "stock_warehouse"),
+            ("purchased_by_id", "hr_employee"),
+            ("evaluated_by_id", "hr_employee"),
+        ):
+            cr.execute(
+                "ALTER TABLE product_template ADD COLUMN %s integer REFERENCES %s"
+                % (column, comodel)
+            )
+        rows = (
+            (with_shop, self.other_company_shop, self.buyer, other_employee),
+            (without_shop, None, self.buyer, other_employee),
+            (kept, self.third_company_shop, self.buyer, self.buyer),
+        )
+        for template, shop, buyer, evaluator in rows:
+            cr.execute(
+                "UPDATE product_template SET shop_id = %s, purchased_by_id = %s, "
+                "evaluated_by_id = %s WHERE id = %s",
+                (shop and shop.id, buyer.id, evaluator.id, template.id),
+            )
+        path = get_resource_path(
+            "purchase_shop", "migrations", "15.0.1.0.1", "post-migrate.py"
+        )
+        spec = importlib.util.spec_from_file_location("post_migrate", path)
+        migration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migration)
+        migration.migrate(cr, "15.0.1.0.0")
+        Template.invalidate_cache()
+        other = with_shop.with_company(self.other_company)
+        self.assertEqual(other.shop_id, self.other_company_shop)
+        self.assertEqual(other.purchased_by_id, self.buyer)
+        self.assertEqual(other.evaluated_by_id, other_employee)
+        self.assertFalse(with_shop.purchased_by_id)
+        self.assertEqual(without_shop.purchased_by_id, self.buyer)
+        self.assertFalse(without_shop.evaluated_by_id)
+        self.assertEqual(
+            without_shop.with_company(self.other_company).evaluated_by_id,
+            other_employee,
+        )
+        # A value already set for the company is not overwritten.
+        kept = kept.with_company(self.third_company)
+        self.assertEqual(kept.shop_id, kept_shop)
+        self.assertEqual(kept.purchased_by_id, self.buyer)
