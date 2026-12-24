@@ -38,11 +38,6 @@ msgid "Is Seller Partner"
 msgstr "出品者フラグ"
 
 #. module: product_seller
-#: code:addons/product_seller/models/res_partner.py:0
-msgid "Only seller information editors can change it."
-msgstr "出品者情報を変更できるのは、出品者情報の編集者だけです。"
-
-#. module: product_seller
 #: model:ir.model,name:product_seller.model_product_template
 msgid "Product Template"
 msgstr "プロダクトテンプレート"

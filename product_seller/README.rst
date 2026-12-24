@@ -30,8 +30,8 @@ This module does the following:
 
 - Adds the seller field to product, partner and quant models.
 - Limits seller information to the users in Seller Information / Viewer:
-  only they see, read or export it. Only the users in Seller Information
-  / Editor can change it.
+  only they see, read or export it. The forms let only the users in
+  Seller Information / Editor change it.
 
 **Table of contents**
 
@@ -54,6 +54,9 @@ Known issues / Roadmap
 - On Odoo 15, the field groups do not stop a user outside Seller
   Information / Viewer from searching, sorting or grouping by the seller
   through the API. Odoo core refuses it from version 17.
+- Seller Information / Editor limits editing in the forms only: a user
+  in Seller Information / Viewer can still change the seller through
+  import or the API.
 
 Bug Tracker
 ===========

@@ -379,8 +379,8 @@ ul.auto-toc {
 <ul class="simple">
 <li>Adds the seller field to product, partner and quant models.</li>
 <li>Limits seller information to the users in Seller Information / Viewer:
-only they see, read or export it. Only the users in Seller Information
-/ Editor can change it.</li>
+only they see, read or export it. The forms let only the users in
+Seller Information / Editor change it.</li>
 </ul>
 <p><strong>Table of contents</strong></p>
 <div class="contents local topic" id="contents">
@@ -409,6 +409,9 @@ had. Remove it from the users who should not have it.</p>
 <li>On Odoo 15, the field groups do not stop a user outside Seller
 Information / Viewer from searching, sorting or grouping by the seller
 through the API. Odoo core refuses it from version 17.</li>
+<li>Seller Information / Editor limits editing in the forms only: a user
+in Seller Information / Viewer can still change the seller through
+import or the API.</li>
 </ul>
 </div>
 <div class="section" id="bug-tracker">

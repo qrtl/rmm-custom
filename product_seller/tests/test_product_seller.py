@@ -1,6 +1,10 @@
 # Copyright 2026 Quartile (https://www.quartile.co)
 # License LGPL-3.0 or later (https://www.gnu.org/licenses/lgpl).
 
+import json
+
+from lxml import etree
+
 from odoo.exceptions import AccessError
 from odoo.tests.common import TransactionCase, new_test_user
 
@@ -10,12 +14,8 @@ class TestProductSeller(TransactionCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.env = cls.env(context=dict(cls.env.context, tracking_disable=True))
-        partner_model = cls.env["res.partner"]
-        cls.seller = partner_model.create(
+        cls.seller = cls.env["res.partner"].create(
             {"name": "Seller A", "is_company": True, "is_seller_partner": True}
-        )
-        cls.other_seller = partner_model.create(
-            {"name": "Seller B", "is_company": True, "is_seller_partner": True}
         )
         cls.template = cls.env["product.template"].create(
             {"name": "Product A", "type": "product", "seller_id": cls.seller.id}
@@ -58,14 +58,22 @@ class TestProductSeller(TransactionCase):
             with self.assertRaises(AccessError):
                 attempt()
 
-    def test_only_editor_changes_seller(self):
-        self.assertEqual(
-            self.template.with_user(self.viewer).read(["seller_id"])[0]["seller_id"][0],
-            self.seller.id,
-        )
-        with self.assertRaises(AccessError):
-            self.template.with_user(self.viewer).write(
-                {"seller_id": self.other_seller.id}
-            )
-        self.template.with_user(self.editor).write({"seller_id": self.other_seller.id})
-        self.assertEqual(self.template.seller_id, self.other_seller)
+    def test_only_editor_form_edits_seller(self):
+        for model, view, fname in (
+            (
+                "product.template",
+                "product.product_template_only_form_view",
+                "seller_id",
+            ),
+            ("res.partner", "base.view_partner_form", "is_seller_partner"),
+        ):
+            for user, readonly in ((self.viewer, True), (self.editor, False)):
+                arch = (
+                    self.env[model]
+                    .with_user(user)
+                    .fields_view_get(view_id=self.env.ref(view).id, view_type="form")
+                )["arch"]
+                node = etree.fromstring(arch).xpath("//field[@name='%s']" % fname)[0]
+                self.assertEqual(
+                    json.loads(node.get("modifiers")).get("readonly", False), readonly
+                )
