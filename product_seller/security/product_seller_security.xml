@@ -14,7 +14,7 @@ managed by hand. -->
     <record id="group_seller_editor" model="res.groups">
         <field name="name">Editor</field>
         <field name="category_id" ref="module_category_seller_information" />
-        <field name="implied_ids" eval="[(4, ref('group_seller_viewer'))]" />
+        <field name="implied_ids" eval="[Command.link(ref('group_seller_viewer'))]" />
         <field name="users" model="res.users" search="[('share', '=', False)]" />
     </record>
 </odoo>
