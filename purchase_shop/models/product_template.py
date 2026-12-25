@@ -33,62 +33,36 @@ class ProductTemplate(models.Model):
     evaluated_by_id = PurchaseInfoMany2one("hr.employee", company_dependent=True)
     purchased_by_id = PurchaseInfoMany2one("hr.employee", company_dependent=True)
 
-    def _get_purchase_info_value_sql(self, fname):
-        """Return SQL giving each product (rid) its value id (vid) in the company.
+    def _get_purchase_info_value_expr(self, fname, alias):
+        """Return an SQL expression of the field's value id for the record ``alias``.
 
         It picks the property as ir.property._get_multi() does: the product's own
-        value before the default, the current company's before a shared one.
+        value in the company, else its shared one, else the default. The lookups
+        match the unique index of ir_property, so only the rows the query keeps
+        are looked up.
         """
         field = self._fields[fname]
-        self.env["ir.property"].flush()
-        params = {
-            "rpos": len(self._name) + 2,
-            "vpos": len(field.comodel_name) + 2,
-            "fid": self.env["ir.model.fields"]._get(self._name, fname).id,
-            "cid": self.env.company.id,
-        }
+        Property = self.env["ir.property"]
+        Property.flush()
+        field_id = self.env["ir.model.fields"]._get(self._name, fname).id
+        # 0 stands for a property set to no value, to tell it from no property.
+        lookup = (
+            "(SELECT COALESCE(substr(p.value_reference, %d)::integer, 0)"
+            " FROM ir_property p WHERE p.fields_id = %d"
+            " AND COALESCE(p.company_id, 0) = %%d"
+            " AND COALESCE(p.res_id, '') = '%s,' || \"%s\".id)"
+        ) % (len(field.comodel_name) + 2, field_id, self._name, alias)
+        lookups = [lookup % self.env.company.id]
         self.env.cr.execute(
-            "SELECT 1 FROM ir_property WHERE fields_id = %s AND company_id IS NULL"
-            " AND res_id IS NOT NULL LIMIT 1",
-            (params["fid"],),
+            "SELECT 1 FROM ir_property WHERE fields_id = %s"
+            " AND COALESCE(company_id, 0) = 0 AND COALESCE(res_id, '') != '' LIMIT 1",
+            (field_id,),
         )
         if self.env.cr.fetchone():
-            own = """
-                SELECT DISTINCT ON (1) substr(res_id, %(rpos)d)::integer AS rid,
-                    substr(value_reference, %(vpos)d)::integer AS vid
-                FROM ir_property
-                WHERE fields_id = %(fid)d AND res_id IS NOT NULL
-                    AND (company_id = %(cid)d OR company_id IS NULL)
-                ORDER BY 1, company_id NULLS LAST
-            """
-        else:
-            # The unique index allows one property per product and company, so
-            # without shared ones there is nothing to pick from.
-            own = """
-                SELECT substr(res_id, %(rpos)d)::integer AS rid,
-                    substr(value_reference, %(vpos)d)::integer AS vid
-                FROM ir_property
-                WHERE fields_id = %(fid)d AND res_id IS NOT NULL
-                    AND company_id = %(cid)d
-            """
-        return (
-            (
-                """
-            SELECT t.id AS rid, CASE WHEN e.rid IS NULL THEN d.vid ELSE e.vid END AS vid
-            FROM product_template t
-            LEFT JOIN (%s) e ON e.rid = t.id
-            LEFT JOIN (
-                SELECT substr(value_reference, %%(vpos)d)::integer AS vid
-                FROM ir_property
-                WHERE fields_id = %%(fid)d AND res_id IS NULL
-                    AND (company_id = %%(cid)d OR company_id IS NULL)
-                ORDER BY company_id NULLS LAST LIMIT 1
-            ) d ON TRUE
-            """
-                % own
-            )
-            % params
-        )
+            lookups.append(lookup % 0)
+        default = Property._get(fname, self._name)
+        lookups.append(str(default.id if default else 0))
+        return "NULLIF(COALESCE(%s), 0)" % ", ".join(lookups)
 
     @api.model
     def _search_purchase_info(self, field, operator, value):
@@ -109,21 +83,16 @@ class ProductTemplate(models.Model):
                 field, self, operator, value
             )
         ids = tuple(v for v in values if v)
-        conditions = ["vid IN %s"] if ids else []
+        value = self._get_purchase_info_value_expr(field.name, "t")
+        conditions = ["COALESCE(%s IN %%s, FALSE)" % value] if ids else []
         if len(ids) < len(values) or (not values and operator in ("=", "!=")):
-            conditions.append("vid IS NULL")
-        query = "SELECT rid FROM (%s) v WHERE %s" % (
-            self._get_purchase_info_value_sql(field.name),
-            " OR ".join(conditions) or "FALSE",
-        )
-        negative = operator in expression.NEGATIVE_TERM_OPERATORS
-        return [
-            (
-                "id",
-                "not inselect" if negative else "inselect",
-                (query, [ids] if ids else []),
-            )
-        ]
+            conditions.append("%s IS NULL" % value)
+        condition = " OR ".join(conditions) or "FALSE"
+        if operator in expression.NEGATIVE_TERM_OPERATORS:
+            # Positive only: NOT IN on a large subquery is not hashed by PostgreSQL.
+            condition = "NOT (%s)" % condition
+        query = "SELECT t.id FROM product_template t WHERE %s" % condition
+        return [("id", "inselect", (query, [ids] if ids else []))]
 
     def _get_purchase_info_order_columns(self, fname):
         """Return the (column, direction) pairs that sort the field's comodel."""
@@ -164,25 +133,29 @@ class ProductTemplate(models.Model):
                 )
                 continue
             descending = bool(direction) and direction[0].upper() == "DESC"
-            value_alias = query.left_join(
-                alias, "id", self._get_purchase_info_value_sql(fname), "rid", fname
-            )
-            record_alias = query.left_join(
-                value_alias,
-                "vid",
-                self.env[self._fields[fname].comodel_name]._table,
-                "id",
-                "value",
-            )
-            for column, column_direction in self._get_purchase_info_order_columns(
-                fname
-            ):
-                column_descending = (column_direction == "DESC") != descending
-                if reverse_direction:
-                    column_descending = not column_descending
+            if reverse_direction:
+                descending = not descending
+            value = self._get_purchase_info_value_expr(fname, alias)
+            table = self.env[self._fields[fname].comodel_name]._table
+            columns = self._get_purchase_info_order_columns(fname)
+            if len({column_direction for __, column_direction in columns}) == 1:
+                # One lookup per product: compare the comodel's sort columns as a row.
+                desc = (columns[0][1] == "DESC") != descending
                 elements.append(
-                    '"%s"."%s" %s'
-                    % (record_alias, column, "DESC" if column_descending else "ASC")
+                    '(SELECT ROW(%s) FROM "%s" r WHERE r.id = %s) %s'
+                    % (
+                        ", ".join('r."%s"' % column for column, __ in columns),
+                        table,
+                        value,
+                        "DESC" if desc else "ASC",
+                    )
+                )
+                continue
+            for column, column_direction in columns:
+                desc = (column_direction == "DESC") != descending
+                elements.append(
+                    '(SELECT r."%s" FROM "%s" r WHERE r.id = %s) %s'
+                    % (column, table, value, "DESC" if desc else "ASC")
                 )
         return elements
 
@@ -190,9 +163,7 @@ class ProductTemplate(models.Model):
         """Return {value id or None: {"__count": n, aggregates}} in one query."""
         query = self._where_calc(domain)
         self._apply_ir_rules(query, "read")
-        value_alias = query.left_join(
-            self._table, "id", self._get_purchase_info_value_sql(fname), "rid", fname
-        )
+        value = self._get_purchase_info_value_expr(fname, self._table)
         terms, fnames = [], []
         for fspec in fields:
             if fspec in ("sequence", "__count"):
@@ -231,9 +202,9 @@ class ProductTemplate(models.Model):
         self._flush_search(domain, fields=fnames)
         from_clause, where_clause, params = query.get_sql()
         self.env.cr.execute(
-            'SELECT "%s".vid AS vid, COUNT(*) AS "__count"%s FROM %s WHERE %s GROUP BY 1'
+            'SELECT %s AS vid, COUNT(*) AS "__count"%s FROM %s WHERE %s GROUP BY 1'
             % (
-                value_alias,
+                value,
                 "".join(", " + term for term in terms),
                 from_clause,
                 where_clause or "TRUE",
