@@ -73,6 +73,21 @@ class TestPurchaseShop(TransactionCase):
         )
         self.assertEqual(both.export_data(["shop_id"])["datas"], [["Shop C"]])
 
+    def test_copy_keeps_current_company_values(self):
+        self.template.write({"shop_id": self.shop.id, "purchased_by_id": self.buyer.id})
+        self.template.with_company(self.other_company).write(
+            {
+                "shop_id": self.other_company_shop.id,
+                "evaluated_by_id": self.evaluator.id,
+            }
+        )
+        copy = self.template.copy()
+        self.assertEqual(copy.shop_id, self.shop)
+        self.assertEqual(copy.purchased_by_id, self.buyer)
+        other = copy.with_company(self.other_company)
+        self.assertFalse(other.shop_id)
+        self.assertFalse(other.evaluated_by_id)
+
     def test_only_current_company_shop_selectable(self):
         domain = self.env["product.template"].fields_get(["shop_id"])["shop_id"][
             "domain"

@@ -24,14 +24,20 @@ class PurchaseInfoMany2one(fields.Many2one):
 class ProductTemplate(models.Model):
     _inherit = "product.template"
 
+    # Copied, as unsold products are duplicated to be listed again.
     shop_id = PurchaseInfoMany2one(
         "stock.warehouse",
         string="Shop Purchased",
         company_dependent=True,
         check_company=True,
+        copy=True,
     )
-    evaluated_by_id = PurchaseInfoMany2one("hr.employee", company_dependent=True)
-    purchased_by_id = PurchaseInfoMany2one("hr.employee", company_dependent=True)
+    evaluated_by_id = PurchaseInfoMany2one(
+        "hr.employee", company_dependent=True, copy=True
+    )
+    purchased_by_id = PurchaseInfoMany2one(
+        "hr.employee", company_dependent=True, copy=True
+    )
 
     def _get_purchase_info_value_expr(self, fname, alias):
         """Return an SQL expression of the field's value id for the record ``alias``.
