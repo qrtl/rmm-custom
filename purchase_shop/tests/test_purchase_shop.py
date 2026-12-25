@@ -150,6 +150,47 @@ class TestPurchaseShop(TransactionCase):
             Template.search(groups[1]["__domain"]), templates[0] | templates[3]
         )
 
+    def test_search_and_sort_follow_shown_value(self):
+        """Search and sort follow the shown value, with defaults and shared values."""
+        templates = self._create_sorted_templates()
+        Property = self.env["ir.property"]
+        field = self.env["ir.model.fields"]._get("product.template", "shop_id")
+        Property._set_default("shop_id", "product.template", self.other_shop)
+        # A shared value is shown only where the company has none of its own.
+        Property.create(
+            {
+                "name": "shop_id",
+                "fields_id": field.id,
+                "res_id": "product.template,%s" % templates[1].id,
+                "value_reference": "stock.warehouse,%s" % self.shop.id,
+                "company_id": False,
+            }
+        )
+        templates |= self.env["product.template"].create({"name": "Default"})
+        Template = self.env["product.template"]
+        domain = [("id", "in", templates.ids)]
+        shop, other = self.shop, self.other_shop
+        for operator, value, shown in (
+            ("=", shop.id, lambda s: s == shop),
+            ("=", False, lambda s: not s),
+            ("!=", other.id, lambda s: s != other),
+            ("!=", False, lambda s: bool(s)),
+            ("in", [other.id, False], lambda s: s == other or not s),
+            ("not in", [shop.id], lambda s: s != shop),
+            ("ilike", "Shop B", lambda s: s == other),
+            ("not ilike", "Shop A", lambda s: s != shop),
+        ):
+            self.assertEqual(
+                Template.search(domain + [("shop_id", operator, value)]),
+                templates.filtered(lambda t: shown(t.shop_id)),
+                "%s %s" % (operator, value),
+            )
+        self.assertEqual(templates[-1].shop_id, other)
+        self.assertEqual(
+            Template.search(domain, order="shop_id, id"),
+            templates.sorted(lambda t: (t.shop_id.sequence, t.shop_id.id, t.id)),
+        )
+
     def test_other_fields_unchanged(self):
         """Sorting and grouping without these fields keep the core behaviour."""
         templates = self._create_sorted_templates()
