@@ -26,6 +26,12 @@ class CompanyMany2one(fields.Many2one):
 
 
 class CompanyMany2oneMixin(models.AbstractModel):
+    """Shared by product.template and product.product.
+
+    A variant list sorts and groups by the template's fields with the methods of
+    product.product.
+    """
+
     _name = "company.many2one.mixin"
     _description = "Sort and group by company-dependent many2one fields"
 

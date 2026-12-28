@@ -73,11 +73,14 @@ class PurchaseOrder(models.Model):
         ):
             for order in self:
                 products = order.order_line.mapped("product_id")
-                products.with_company(order.company_id).write(
-                    {
-                        "shop_id": order.shop_id.id,
-                        "purchased_by_id": order.purchased_by_id.id,
-                        "evaluated_by_id": order.employee_id.id,
-                    }
-                )
+                values = {
+                    "purchased_by_id": order.purchased_by_id.id,
+                    "evaluated_by_id": order.employee_id.id,
+                }
+                # Old orders may have a shop of another company, which products refuse
+                # and the user may not be allowed to read.
+                shop = order.shop_id.sudo()
+                if not shop or shop.company_id == order.company_id:
+                    values["shop_id"] = shop.id
+                products.with_company(order.company_id).write(values)
         return res

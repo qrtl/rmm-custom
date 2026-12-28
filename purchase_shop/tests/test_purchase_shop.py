@@ -110,6 +110,31 @@ class TestPurchaseShop(TransactionCase):
         self.assertEqual(self.template.shop_id, self.shop)
         self.assertFalse(self.template.purchased_by_id)
 
+    def test_old_order_with_shop_of_another_company_can_be_edited(self):
+        """Its shop is not written to the products, which would refuse it."""
+        self.template.shop_id = self.shop
+        order = self._create_order(self.shop, confirm=False)
+        self.env.cr.execute(
+            "UPDATE purchase_order SET shop_id = %s WHERE id = %s",
+            (self.other_company_shop.id, order.id),
+        )
+        order.invalidate_cache()
+        user = self.env["res.users"].create(
+            {
+                "name": "Purchase Manager",
+                "login": "purchase_shop_purchase_manager",
+                "groups_id": [
+                    Command.set(self.env.ref("purchase.group_purchase_manager").ids)
+                ],
+            }
+        )
+        order.with_user(user).write(
+            {"order_line": [Command.create({"product_id": self.product.id})]}
+        )
+        self.assertEqual(len(order.order_line), 2)
+        self.assertEqual(self.template.shop_id, self.shop)
+        self.assertEqual(self.template.purchased_by_id, self.buyer)
+
     def _create_sorted_templates(self):
         self.shop.sequence = 2
         self.other_shop.sequence = 1
@@ -280,8 +305,8 @@ class TestPurchaseShop(TransactionCase):
             ("evaluated_by_id", "hr_employee"),
         ):
             cr.execute(
-                "ALTER TABLE product_template ADD COLUMN %s integer REFERENCES %s"
-                % (column, comodel)
+                "ALTER TABLE product_template "
+                "ADD COLUMN IF NOT EXISTS %s integer REFERENCES %s" % (column, comodel)
             )
         rows = (
             (with_shop, self.other_company_shop, self.buyer, other_employee),
