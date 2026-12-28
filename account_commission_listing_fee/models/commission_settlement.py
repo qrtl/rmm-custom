@@ -19,15 +19,22 @@ class CommissionSettlement(models.Model):
             settlement.event_ids = events
 
     def _get_listing_fee_products(self):
-        """Return the products of the lines, returns excluded, still free to charge."""
+        """Return the products of the lines to charge: listed in an event, sold and
+        not charged by another settlement.
+        """
         self.ensure_one()
         # The amount alone does not tell the return of a product sold for nothing.
         lines = self.line_ids.filtered(
             lambda x: x.settled_amount >= 0
             and x.invoice_line_id.move_id.move_type != "out_refund"
         )
-        return lines.product_id.filtered(
+        products = lines.product_id.filtered(
             lambda x: not x.settlement_id or x.settlement_id == self
+        )
+        # Reading event_ids would miss archived events, and those of a company that
+        # is not selected when the user's own read is still in cache.
+        return products.with_context(active_test=False).search(
+            [("id", "in", products.ids), ("event_ids", "!=", False)]
         )
 
     @api.depends("line_ids.product_id", "line_ids.settled_amount", "state")

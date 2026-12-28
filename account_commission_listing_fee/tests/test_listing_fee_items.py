@@ -20,8 +20,19 @@ class TestListingFeeItems(AccountTestInvoicingCommon):
         cls.seller = cls.env["res.partner"].create(
             {"name": "Seller", "agent": True, "commission_id": cls.commission.id}
         )
+        cls.event = cls.env["event.event"].create(
+            {
+                "name": "Event",
+                "date_begin": "2026-01-01",
+                "date_end": "2026-01-02",
+                "company_id": False,
+            }
+        )
         cls.product, cls.other_product = cls.env["product.product"].create(
-            [{"name": "Item 1"}, {"name": "Item 2"}]
+            [
+                {"name": "Item 1", "event_ids": [(6, 0, cls.event.ids)]},
+                {"name": "Item 2", "event_ids": [(6, 0, cls.event.ids)]},
+            ]
         )
 
     def _create_invoice(
@@ -72,7 +83,9 @@ class TestListingFeeItems(AccountTestInvoicingCommon):
         self._create_invoice(self.product, "2026-01-10")
         self.product.active = False
         self._create_invoice(self.other_product, "2026-01-10", price=0)
-        next_product = self.env["product.product"].create({"name": "Item 3"})
+        next_product = self.env["product.product"].create(
+            {"name": "Item 3", "event_ids": [(6, 0, self.event.ids)]}
+        )
         self._create_invoice(next_product, "2026-02-10")
         first = self._settle("2026-02-01")
         self.assertEqual(first.number_of_items, 2)
@@ -84,6 +97,53 @@ class TestListingFeeItems(AccountTestInvoicingCommon):
         self.assertEqual(second.number_of_items, 1)
         self.assertEqual(first.number_of_items, 2)
         self.assertEqual(self.product.settlement_id, first)
+
+    def test_only_products_listed_in_events_charged(self):
+        """A product never listed is not charged, alone or next to a listed one."""
+        self.other_product.event_ids = False
+        self._create_invoice(self.other_product, "2026-01-10")
+        settlement = self._settle("2026-02-01")
+        self.assertEqual(settlement.line_ids.product_id, self.other_product)
+        self.assertEqual(settlement.number_of_items, 0)
+        self._create_invoice(self.product, "2026-02-10")
+        self._create_invoice(self.other_product, "2026-02-10")
+        settlement = self._settle("2026-03-01")
+        self.assertEqual(len(settlement.line_ids), 2)
+        self.assertEqual(settlement.number_of_items, 1)
+        self.assertEqual(self.product.settlement_id, settlement)
+        self.assertFalse(self.other_product.settlement_id)
+
+    def test_product_and_event_archived_after_listing(self):
+        """Archiving the product, its event or both does not lose the fee."""
+        self._create_invoice(self.product, "2026-01-10")
+        self.product.active = False
+        self.assertEqual(self._settle("2026-02-01").number_of_items, 1)
+        self._create_invoice(self.other_product, "2026-02-10")
+        self.event.active = False
+        self.assertEqual(self._settle("2026-03-01").number_of_items, 1)
+        both = self.env["product.product"].create(
+            {"name": "Item 3", "event_ids": [(6, 0, self.event.ids)]}
+        )
+        self._create_invoice(both, "2026-03-10")
+        both.active = False
+        self.assertEqual(self._settle("2026-04-01").number_of_items, 1)
+
+    def test_event_of_company_not_selected(self):
+        """The fee does not depend on the companies selected to settle."""
+        self._create_invoice(self.product, "2026-01-10")
+        self._create_invoice(self.other_product, "2026-02-10")
+        self.event.company_id = self.other_company
+        self.env = self.env(
+            context=dict(self.env.context, allowed_company_ids=self.company.ids)
+        )
+        self.env["base"].flush()
+        self.env.cache.invalidate()
+        self.assertEqual(self._settle("2026-02-01").number_of_items, 1)
+        self.env.cache.invalidate()
+        # The user's own read leaves the event out of the cache.
+        product = self.env["product.product"].browse(self.other_product.id)
+        self.assertFalse(product.event_ids)
+        self.assertEqual(self._settle("2026-03-01").number_of_items, 1)
 
     def test_product_with_only_returns_not_charged(self):
         """A return does not count, even for nothing, unless the sale is there too."""
