@@ -18,30 +18,37 @@ class CommissionSettlement(models.Model):
             events = settlement.line_ids.product_id.event_ids
             settlement.event_ids = events
 
-    @api.depends("event_ids", "agent_id")
+    def _get_listing_fee_products(self):
+        """Return the products of the lines to charge: listed in an event, sold and
+        not charged by another settlement.
+        """
+        self.ensure_one()
+        # The amount alone does not tell the return of a product sold for nothing.
+        lines = self.line_ids.filtered(
+            lambda x: x.settled_amount >= 0
+            and x.invoice_line_id.move_id.move_type != "out_refund"
+        )
+        products = lines.product_id.filtered(
+            lambda x: not x.settlement_id or x.settlement_id == self
+        )
+        # Reading event_ids would miss archived events, and those of a company that
+        # is not selected when the user's own read is still in cache.
+        return products.with_context(active_test=False).search(
+            [("id", "in", products.ids), ("event_ids", "!=", False)]
+        )
+
+    @api.depends("line_ids.product_id", "line_ids.settled_amount", "state")
     def _compute_number_of_items(self):
+        product_model = self.env["product.product"].with_context(active_test=False)
         for settlement in self:
-            event_ids = settlement.event_ids.ids
-            if not event_ids:
-                settlement.number_of_items = 0
+            # Keep what was billed, and never claim products from an unsaved form.
+            if settlement.state != "settled" or not isinstance(settlement.id, int):
+                settlement.number_of_items = settlement._origin.number_of_items
                 continue
-            products = (
-                self.env["product.product"]
-                .search(
-                    [
-                        ("seller_id", "=", settlement.agent_id.id),
-                        "|",
-                        ("settlement_id", "=", False),
-                        ("settlement_id", "=", settlement.id),
-                    ]
-                )
-                .filtered(
-                    lambda x: x.event_ids
-                    and (event for event in x.event_ids.ids if event in event_ids)
-                )
-            )
-            for product in products:
-                product.update({"settlement_id": settlement.id})
+            products = settlement._get_listing_fee_products()
+            claimed = product_model.search([("settlement_id", "=", settlement.id)])
+            (claimed - products).write({"settlement_id": False})
+            products.write({"settlement_id": settlement.id})
             settlement.number_of_items = len(products)
 
     def _prepare_listing_fee_product(self):
@@ -70,6 +77,10 @@ class CommissionSettlement(models.Model):
         return res
 
     def action_cancel(self):
-        products = self.env["product.product"].search([("settlement_id", "=", self.id)])
+        products = (
+            self.env["product.product"]
+            .with_context(active_test=False)
+            .search([("settlement_id", "in", self.ids)])
+        )
         products.write({"settlement_id": False})
         return super().action_cancel()
