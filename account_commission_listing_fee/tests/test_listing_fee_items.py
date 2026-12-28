@@ -1,113 +1,146 @@
 # Copyright 2026 Quartile (https://www.quartile.co)
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
-from odoo import fields
-from odoo.tests.common import TransactionCase
+from odoo.tests.common import tagged
+
+from odoo.addons.account.tests.common import AccountTestInvoicingCommon
 
 
-class TestListingFeeItems(TransactionCase):
+@tagged("post_install", "-at_install")
+class TestListingFeeItems(AccountTestInvoicingCommon):
     @classmethod
-    def setUpClass(cls):
-        super().setUpClass()
-        cls.env = cls.env(context=dict(cls.env.context, tracking_disable=True))
-        cls.company = cls.env.company
-        other_company = cls.env["res.company"].create({"name": "Other Company"})
-        cls.event = cls._create_event("Event A", cls.company)
-        cls.other_event = cls._create_event("Event B", cls.company)
-        other_company_event = cls._create_event("Event C", other_company)
-        cls.seller = cls.env["res.partner"].create(
-            {"name": "Seller", "agent": True, "is_seller_partner": True}
-        )
-        other_seller = cls.env["res.partner"].create(
-            {"name": "Other Seller", "agent": True, "is_seller_partner": True}
-        )
-        cls.unsold = cls._create_product(cls.seller, cls.event)
-        cls.relisted = cls._create_product(
-            cls.seller, cls.event | cls.other_event | other_company_event
-        )
-        cls.relisted.active = False
-        cls.other_event_product = cls._create_product(cls.seller, cls.other_event)
-        cls._create_product(cls.seller, other_company_event)
-        cls._create_product(other_seller, cls.event)
-        # The settled sale: the relisted product.
-        invoice = cls.env["account.move"].create(
-            {
-                "move_type": "out_invoice",
-                "partner_id": other_seller.id,
-                "invoice_date": fields.Date.today(),
-                "invoice_line_ids": [
-                    (0, 0, {"product_id": cls.relisted.id, "price_unit": 100})
-                ],
-            }
-        )
+    def setUpClass(cls, chart_template_ref=None):
+        super().setUpClass(chart_template_ref=chart_template_ref)
+        cls.env.user.groups_id += cls.env.ref("commission.group_commission_manager")
+        cls.company = cls.company_data["company"]
+        cls.other_company = cls.company_data_2["company"]
         cls.commission = cls.env["commission"].create(
             {"name": "Commission", "fix_qty": 10}
         )
-        cls.agent_line = cls.env["account.invoice.line.agent"].create(
+        cls.seller = cls.env["res.partner"].create(
+            {"name": "Seller", "agent": True, "commission_id": cls.commission.id}
+        )
+        cls.product, cls.other_product = cls.env["product.product"].create(
+            [{"name": "Item 1"}, {"name": "Item 2"}]
+        )
+
+    def _create_invoice(
+        self, product, date, price=100, move_type="out_invoice", company=None
+    ):
+        company = company or self.company
+        agent_vals = {"agent_id": self.seller.id, "commission_id": self.commission.id}
+        move = (
+            self.env["account.move"]
+            .with_company(company)
+            .create(
+                {
+                    "move_type": move_type,
+                    "partner_id": self.partner_a.id,
+                    "invoice_date": date,
+                    "invoice_line_ids": [
+                        (
+                            0,
+                            0,
+                            {
+                                "product_id": product.id,
+                                "price_unit": price,
+                                "tax_ids": [],
+                                "agent_ids": [(0, 0, agent_vals)],
+                            },
+                        )
+                    ],
+                }
+            )
+        )
+        move.action_post()
+        return move
+
+    def _settle(self, date_to):
+        wizard = self.env["commission.make.settle"].create(
             {
-                "object_id": invoice.invoice_line_ids.id,
-                "agent_id": cls.seller.id,
-                "commission_id": cls.commission.id,
+                "date_to": date_to,
+                "agent_ids": [(6, 0, self.seller.ids)],
+                "settlement_type": "sale_invoice",
             }
         )
-
-    @classmethod
-    def _create_event(cls, name, company):
-        now = fields.Datetime.now()
-        return cls.env["event.event"].create(
-            {
-                "name": name,
-                "date_begin": now,
-                "date_end": now,
-                "company_id": company.id,
-            }
+        return self.env["commission.settlement"].search(
+            wizard.action_settle()["domain"]
         )
 
-    @classmethod
-    def _create_product(cls, seller, events):
-        product = cls.env["product.product"].create(
-            {"name": "Item", "seller_id": seller.id}
-        )
-        product.event_ids = events
-        return product
+    def test_settled_products_charged_once(self):
+        """Archived and free products count, unsettled and charged ones do not."""
+        self._create_invoice(self.product, "2026-01-10")
+        self.product.active = False
+        self._create_invoice(self.other_product, "2026-01-10", price=0)
+        next_product = self.env["product.product"].create({"name": "Item 3"})
+        self._create_invoice(next_product, "2026-02-10")
+        first = self._settle("2026-02-01")
+        self.assertEqual(first.number_of_items, 2)
+        self.assertEqual((self.product | self.other_product).settlement_id, first)
+        self.assertFalse(next_product.settlement_id)
+        self._create_invoice(self.product, "2026-02-10")
+        second = self._settle("2026-03-01")
+        self.assertEqual(second.line_ids.product_id, self.product | next_product)
+        self.assertEqual(second.number_of_items, 1)
+        self.assertEqual(first.number_of_items, 2)
+        self.assertEqual(self.product.settlement_id, first)
 
-    def _create_settlement(self):
-        today = fields.Date.today()
-        settlement = self.env["commission.settlement"].create(
-            {
-                "agent_id": self.seller.id,
-                "date_from": today,
-                "date_to": today,
-                "company_id": self.company.id,
-                "line_ids": [
-                    (
-                        0,
-                        0,
-                        {
-                            "invoice_agent_line_id": self.agent_line.id,
-                            "date": today,
-                            "commission_id": self.commission.id,
-                        },
-                    )
-                ],
-            }
+    def test_product_with_only_returns_not_charged(self):
+        """A return does not count, even for nothing, unless the sale is there too."""
+        self._create_invoice(self.product, "2026-01-10", move_type="out_refund")
+        self._create_invoice(
+            self.other_product, "2026-01-10", price=0, move_type="out_refund"
         )
-        # All the relisted product's events of the company count, not the other
-        # company's one.
-        self.assertEqual(settlement.event_ids, self.event | self.other_event)
-        return settlement
+        settlement = self._settle("2026-02-01")
+        self.assertEqual(len(settlement.line_ids), 2)
+        self.assertEqual(settlement.number_of_items, 0)
+        self.assertFalse((self.product | self.other_product).settlement_id)
+        self._create_invoice(self.product, "2026-02-10")
+        self._create_invoice(self.product, "2026-02-10", move_type="out_refund")
+        self.assertEqual(self._settle("2026-03-01").number_of_items, 1)
 
-    def test_items_of_settled_event_charged_once(self):
-        """Items of the settlement's events count once, and again after a cancel."""
-        charged = self.unsold | self.relisted | self.other_event_product
-        first = self._create_settlement()
-        self.assertEqual(first.number_of_items, 3)
-        self.assertEqual(charged.settlement_id, first)
-        second = self._create_settlement()
-        self.assertEqual(second.number_of_items, 0)
-        first.action_cancel()
-        self.assertEqual(first.number_of_items, 0)
-        self.assertFalse(charged.settlement_id)
-        rebilled = self._create_settlement()
-        self.assertEqual(rebilled.number_of_items, 3)
-        self.assertEqual(charged.settlement_id, rebilled)
+    def test_cancelled_settlement_frees_products(self):
+        """The next settlement charges the products again, archived ones too."""
+        self._create_invoice(self.product, "2026-01-10")
+        self.product.active = False
+        cancelled = self._settle("2026-02-01")
+        self.assertEqual(cancelled.number_of_items, 1)
+        self.assertEqual(self.product.settlement_id, cancelled)
+        cancelled.action_cancel()
+        self.assertFalse(self.product.settlement_id)
+        settlement = self._settle("2026-02-01")
+        self.assertNotEqual(settlement, cancelled)
+        self.assertEqual(settlement.number_of_items, 1)
+        self.assertEqual(self.product.settlement_id, settlement)
+
+    def test_invoiced_settlement_keeps_its_count(self):
+        """A count billed under the former rule is only redone once unbilled."""
+        self._create_invoice(self.product, "2026-01-10")
+        settlement = self._settle("2026-02-01")
+        self.assertEqual(settlement.number_of_items, 1)
+        self.other_product.write({"settlement_id": settlement.id, "active": False})
+        settlement.number_of_items = 2
+        settlement.state = "invoiced"
+        self.env.add_to_compute(settlement._fields["number_of_items"], settlement)
+        settlement.flush()
+        settlement.invalidate_cache()
+        self.assertEqual(settlement.number_of_items, 2)
+        self.assertEqual(self.other_product.settlement_id, settlement)
+        settlement.state = "settled"
+        self.assertEqual(settlement.number_of_items, 1)
+        self.assertFalse(self.other_product.settlement_id)
+
+    def test_companies_settled_together(self):
+        """Settling with both companies selected keeps their products apart."""
+        self._create_invoice(self.product, "2026-01-10")
+        self._create_invoice(
+            self.other_product, "2026-01-10", company=self.other_company
+        )
+        settlements = self._settle("2026-02-01")
+        self.assertEqual(settlements.company_id, self.company | self.other_company)
+        for settlement in settlements:
+            self.assertEqual(settlement.number_of_items, 1)
+        self.assertEqual(self.product.settlement_id.company_id, self.company)
+        self.assertEqual(
+            self.other_product.settlement_id.company_id, self.other_company
+        )

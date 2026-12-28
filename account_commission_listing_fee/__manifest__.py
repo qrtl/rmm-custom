@@ -6,7 +6,7 @@
     "category": "Commission",
     "author": "Quartile Limited",
     "website": "https://www.quartile.co",
-    "depends": ["account_commission", "product_event_link", "auction_seller"],
+    "depends": ["account_commission", "product_event_link"],
     "license": "AGPL-3",
     "data": [
         "views/commission_views.xml",
