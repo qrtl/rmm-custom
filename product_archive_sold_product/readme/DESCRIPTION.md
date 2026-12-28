@@ -9,9 +9,6 @@ product is archived when all of these hold, in any company:
 - it has no purchase order line that is not confirmed yet
 - it has no draft journal item
 
-Other modules add their own conditions, such as
-product_archive_sold_product_commission for unsettled commissions.
-
 Assumptions:
 
 - Physical products (stockable/consumable) are created per piece with no
