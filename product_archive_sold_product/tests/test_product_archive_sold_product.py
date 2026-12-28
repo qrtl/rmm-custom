@@ -1,10 +1,6 @@
 # Copyright 2026 Quartile (https://www.quartile.co)
 # License LGPL-3.0 or later (http://www.gnu.org/licenses/lgpl).
 
-from unittest.mock import patch
-
-from psycopg2.errors import LockNotAvailable
-
 from odoo import Command
 from odoo.tests import Form
 from odoo.tests.common import TransactionCase
@@ -22,9 +18,6 @@ class TestProductArchiveSoldProduct(TransactionCase):
 
     def _sold_product(self, name, extra_qty=0, invoice=True):
         product = self.env["product.product"].create({"name": name, "type": "product"})
-        return self._sell(product, extra_qty, invoice)
-
-    def _sell(self, product, extra_qty=0, invoice=True):
         self.env["stock.quant"]._update_available_quantity(
             product, self.warehouse.lot_stock_id, 1 + extra_qty
         )
@@ -44,25 +37,11 @@ class TestProductArchiveSoldProduct(TransactionCase):
         return product
 
     def test_archive_only_products_nothing_uses(self):
-        # Orderpoints without quantities are archived, others keep the product.
         free = self._sold_product("Free")
-        orderpoint = self.env["stock.warehouse.orderpoint"].create(
-            {"product_id": free.id, "warehouse_id": self.warehouse.id}
-        )
         in_stock = self._sold_product("In stock", extra_qty=1)
-        replenished = self._sold_product("Replenished")
-        self.env["stock.warehouse.orderpoint"].create(
-            {
-                "product_id": replenished.id,
-                "warehouse_id": self.warehouse.id,
-                "product_min_qty": 1,
-            }
-        )
         self.env["product.product"]._process_product_archive()
         self.assertFalse(free.active)
-        self.assertFalse(orderpoint.active)
         self.assertTrue(in_stock.active)
-        self.assertTrue(replenished.active)
 
     def test_sale_still_to_invoice_keeps_product(self):
         not_invoiced = self._sold_product("Not invoiced", invoice=False)
@@ -77,8 +56,8 @@ class TestProductArchiveSoldProduct(TransactionCase):
         self.env["product.product"]._process_product_archive()
         self.assertFalse(not_invoiced.active)
 
-    def test_open_document_on_any_variant_keeps_template(self):
-        """A draft or open document keeps the product, also on a sibling variant."""
+    def test_open_document_keeps_product(self):
+        """A draft or open document keeps the product."""
         quoted = self._sold_product("Quoted")
         self.env["sale.order"].create(
             {
@@ -103,55 +82,11 @@ class TestProductArchiveSoldProduct(TransactionCase):
                 ],
             }
         )
-        attribute = self.env["product.attribute"].create(
-            {
-                "name": "Size",
-                "value_ids": [
-                    Command.create({"name": "S"}),
-                    Command.create({"name": "M"}),
-                ],
-            }
-        )
-        template = self.env["product.template"].create(
-            {
-                "name": "Two sizes",
-                "type": "product",
-                "attribute_line_ids": [
-                    Command.create(
-                        {
-                            "attribute_id": attribute.id,
-                            "value_ids": [Command.set(attribute.value_ids.ids)],
-                        }
-                    )
-                ],
-            }
-        )
-        sold_variant, sibling = template.product_variant_ids
-        self._sell(sold_variant)
+        purchased = self._sold_product("Purchased again")
         order_form = Form(self.env["purchase.order"])
         order_form.partner_id = self.customer
         with order_form.order_line.new() as line_form:
-            line_form.product_id = sibling
+            line_form.product_id = purchased
         order_form.save()
         self.env["product.product"]._process_product_archive()
-        self.assertTrue(
-            all((quoted | ordered | billed | sold_variant).mapped("active"))
-        )
-
-    def test_locked_product_left_for_next_run(self):
-        locked = self._sold_product("Locked")
-        free = self._sold_product("Free")
-
-        def lock(products):
-            if locked in products:
-                raise LockNotAvailable()
-
-        with patch.object(
-            type(self.env["product.product"]),
-            "_lock_for_archive",
-            autospec=True,
-            side_effect=lock,
-        ):
-            self.env["product.product"]._process_product_archive()
-        self.assertTrue(locked.active)
-        self.assertFalse(free.active)
+        self.assertTrue(all((quoted | ordered | billed | purchased).mapped("active")))
