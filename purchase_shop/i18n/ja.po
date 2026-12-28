@@ -58,6 +58,15 @@ msgid "Received By"
 msgstr "受付担当"
 
 #. module: purchase_shop
+#: code:addons/purchase_shop/models/purchase_order.py:0
+#, python-format
+msgid ""
+"The shop of purchase order %(order)s must belong to its company, and the "
+"order must be received in the shop."
+msgstr ""
+"購買オーダ %(order)s の店舗は同じ会社のものとし、入荷先はその店舗にしてください。"
+
+#. module: purchase_shop
 #: model:ir.model.fields,field_description:purchase_shop.field_hr_employee__shop_id
 #: model:ir.model.fields,field_description:purchase_shop.field_hr_employee_base__shop_id
 #: model:ir.model.fields,field_description:purchase_shop.field_hr_employee_public__shop_id
