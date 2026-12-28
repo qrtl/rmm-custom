@@ -45,6 +45,7 @@ FIELDS_TO_IMPORT = [
 class ImportSale(models.TransientModel):
     _name = "import.sale"
     _inherit = "data.import"
+    _check_company_auto = True
 
     @api.model
     def _default_picking_policy(self):
@@ -66,6 +67,12 @@ class ImportSale(models.TransientModel):
         required=True,
     )
     datas_fname = fields.Char(string="File Path")
+    company_id = fields.Many2one(
+        "res.company",
+        required=True,
+        readonly=True,
+        default=lambda self: self.env.company,
+    )
     picking_policy = fields.Selection(
         [("direct", "As soon as possible"), ("one", "When all products are ready")],
         string="Shipping Policy",
@@ -77,11 +84,15 @@ class ImportSale(models.TransientModel):
         string="Customer Invoice Journal",
         required=True,
         default=_default_customer_invoice_journal,
+        check_company=True,
+        domain="[('type', '=', 'sale'), ('company_id', '=', company_id)]",
     )
     customer_payment_journal_id = fields.Many2one(
         "account.journal",
         string="Customer Payment Journal",
         default=_default_customer_payment_journal,
+        check_company=True,
+        domain="[('type', 'in', ('cash', 'bank')), ('company_id', '=', company_id)]",
     )
     asynchronous = fields.Boolean(string="Import Asynchronously", default=True)
     process_payment = fields.Boolean("Process Payments")
@@ -444,7 +455,7 @@ class ImportSale(models.TransientModel):
 
     def import_sale_data(self):
         self.ensure_one()
-        self = self.with_context(allowed_company_ids=self.env.company.ids)
+        self = self.with_context(allowed_company_ids=self.company_id.ids)
         ctx = self._context.copy()
         model = self.env["ir.model"].sudo().search([("model", "=", "sale.order")])
 

@@ -11,6 +11,7 @@
                     <group>
                         <field name="input_file" filename="datas_fname" />
                         <field name="datas_fname" invisible="1" />
+                        <field name="company_id" invisible="1" />
                     </group>
                     <group>
                         <field name="asynchronous" />
@@ -24,15 +25,11 @@
                 </group>
                 <group>
                     <group>
-                        <field
-                            name="customer_invoice_journal_id"
-                            domain="[('type', '=', 'sale')]"
-                        />
+                        <field name="customer_invoice_journal_id" />
                     </group>
                     <group attrs="{'invisible':[('process_payment','=',False)]}">
                         <field
                             name="customer_payment_journal_id"
-                            domain="[('type', 'in', ('cash', 'bank'))]"
                             attrs="{'required': [('process_payment', '=', True)]}"
                         />
                     </group>
