@@ -43,6 +43,18 @@ class TestStockQuantSaleOrder(TransactionCase):
         with self.assertRaisesRegex(UserError, "active sales order"):
             wizard.action_create_sale_order()
 
+    def test_partly_reserved_quant_sells_the_available_quantity(self):
+        location = self.env.ref("stock.stock_location_stock")
+        self.env["stock.quant"]._update_available_quantity(self.product, location, 2)
+        self.env["stock.quant"]._update_reserved_quantity(self.product, location, 1)
+        self._open_wizard(location).action_create_sale_order()
+        self.assertEqual(
+            self.env["sale.order.line"]
+            .search([("product_id", "=", self.product.id)])
+            .product_uom_qty,
+            1,
+        )
+
     def test_order_is_created_in_the_company_of_the_quants(self):
         """The quants of a selected company are sold in that company."""
         company = self.env["res.company"].create({"name": "Other Company"})

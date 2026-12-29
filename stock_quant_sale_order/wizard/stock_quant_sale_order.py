@@ -57,9 +57,7 @@ class QuantSaleOrderWizard(models.TransientModel):
                     "quants that belongs to other company."
                 )
             )
-        unavailable = quant_ids.filtered(
-            lambda q: q.quantity <= 0 or q.reserved_quantity
-        )
+        unavailable = quant_ids.filtered(lambda q: q.available_quantity <= 0)
         if unavailable:
             raise UserError(
                 _("The following products are reserved or out of stock: %s")
@@ -99,7 +97,7 @@ class QuantSaleOrderWizard(models.TransientModel):
         for quant in quant_ids:
             line_vals = {
                 "product_id": quant.product_id.id,
-                "product_uom_qty": quant.quantity,
+                "product_uom_qty": quant.available_quantity,
                 "order_id": sale_order.id,
             }
             sale_order_line_obj.sudo().create(line_vals)
