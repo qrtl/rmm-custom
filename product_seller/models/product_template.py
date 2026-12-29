@@ -8,5 +8,7 @@ class ProductTemplate(models.Model):
     _inherit = "product.template"
 
     seller_id = fields.Many2one(
-        "res.partner", domain="[('is_seller_partner','=',True)]"
+        "res.partner",
+        domain="[('is_seller_partner','=',True)]",
+        groups="product_seller.group_seller_viewer",
     )
